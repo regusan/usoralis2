@@ -21,12 +21,14 @@
       }
     },
     {
-      "name": "lint",
-      "displayName": "clang-tidy",
+      "name": "tidy",
+      "displayName": "Clang 22 static analysis",
       "inherits": "debug",
-      "binaryDir": "${sourceDir}/build/lint",
+      "binaryDir": "${sourceDir}/build/tidy",
       "cacheVariables": {
-        "USORALIS_ENABLE_CLANG_TIDY": "ON"
+        "CMAKE_CXX_COMPILER": "clang++-22",
+        "USORALIS_STATIC_ANALYSIS": "ON",
+        "BUILD_TESTING": "ON"
       }
     }
   ],
@@ -40,8 +42,11 @@
       "configurePreset": "release"
     },
     {
-      "name": "lint",
-      "configurePreset": "lint"
+      "name": "tidy",
+      "configurePreset": "tidy",
+      "targets": [
+        "tidy"
+      ]
     }
   ],
   "testPresets": [

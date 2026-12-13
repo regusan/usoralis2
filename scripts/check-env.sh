@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+readonly COMPILER="${CXX:-c++}"
 readonly REQUIRED_COMMANDS=(
-  c++
+  "${COMPILER}"
   cmake
   ninja
   clangd-22
@@ -18,7 +19,7 @@ for command_name in "${REQUIRED_COMMANDS[@]}"; do
 done
 
 echo "C++ compiler:"
-c++ --version | head -n 1
+"${COMPILER}" --version | head -n 1
 
 echo "CMake:"
 cmake --version | head -n 1
@@ -35,13 +36,14 @@ clang-format-22 --version
 echo "clang-tidy:"
 clang-tidy-22 --version
 
-# C++23とstd::expectedが実際に利用できることを確認する。
-printf '%s\n' \
-  '#include <expected>' \
-  'int main() {' \
-  '  std::expected<void, int> result;' \
-  '  return result ? 0 : 1;' \
-  '}' \
-  | c++ -std=c++23 -x c++ -fsyntax-only -
+if [[ "${1:-}" != "--tools-only" ]]; then
+  # 静的リフレクションとstd::expectedが利用できることを確認する。
+  printf '%s\n' \
+    '#include <meta>' \
+    '#include <expected>' \
+    'static_assert(std::meta::is_type(^^int));' \
+    'int main() { std::expected<void, int> result; return result ? 0 : 1; }' \
+    | "${COMPILER}" -std=c++26 -freflection -x c++ -fsyntax-only -
+fi
 
 echo "開発環境の確認に成功しました。"

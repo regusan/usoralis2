@@ -8,15 +8,20 @@
 #include <string_view>
 #include <vector>
 
-namespace usoralis::example {
+namespace usoralis::example
+{
 
-struct Rgb8 {
+/// @brief BMP出力用のRGB888色。
+struct Rgb8
+{
   std::uint8_t red;
   std::uint8_t green;
   std::uint8_t blue;
 };
 
-enum class BmpError : std::uint8_t {
+/// @brief BMP書き出し時のエラー種別。
+enum class BmpError : std::uint8_t
+{
   InvalidArgument,
   DimensionOverflow,
   PixelCountMismatch,
@@ -25,8 +30,11 @@ enum class BmpError : std::uint8_t {
   WriteFailed,
 };
 
-constexpr std::string_view BmpErrorMessage(BmpError error) {
-  switch (error) {
+/// @brief BMPエラーに対応するメッセージを返す。
+constexpr std::string_view BmpErrorMessage(BmpError error)
+{
+  switch (error)
+  {
     case BmpError::InvalidArgument:
       return "引数が不正です";
     case BmpError::DimensionOverflow:
@@ -43,9 +51,12 @@ constexpr std::string_view BmpErrorMessage(BmpError error) {
   return "不明なエラーです";
 }
 
-namespace detail {
+namespace detail
+{
 
-inline bool WriteU16(std::ofstream& output, std::uint16_t value) {
+/// @brief 16bit整数をリトルエンディアンで書き出す。
+inline bool WriteU16(std::ofstream& output, std::uint16_t value)
+{
   const std::array<unsigned char, 2> Bytes{
       static_cast<unsigned char>(value & 0xffU),
       static_cast<unsigned char>((value >> 8U) & 0xffU),
@@ -55,7 +66,9 @@ inline bool WriteU16(std::ofstream& output, std::uint16_t value) {
   return static_cast<bool>(output);
 }
 
-inline bool WriteU32(std::ofstream& output, std::uint32_t value) {
+/// @brief 32bit整数をリトルエンディアンで書き出す。
+inline bool WriteU32(std::ofstream& output, std::uint32_t value)
+{
   const std::array<unsigned char, 4> Bytes{
       static_cast<unsigned char>(value & 0xffU),
       static_cast<unsigned char>((value >> 8U) & 0xffU),
@@ -69,27 +82,32 @@ inline bool WriteU32(std::ofstream& output, std::uint32_t value) {
 
 }  // namespace detail
 
+/// @brief 24bit BMPファイルを書き出す。
 inline std::expected<void, BmpError> WriteBmp24(const char* path,
                                                 const std::vector<Rgb8>& pixels,
                                                 std::uint32_t width,
-                                                std::uint32_t height) {
+                                                std::uint32_t height)
+{
   constexpr std::uint32_t FileHeaderSize = 14U;
   constexpr std::uint32_t DibHeaderSize = 40U;
   constexpr std::uint32_t PixelOffset = FileHeaderSize + DibHeaderSize;
 
-  if (path == nullptr || width == 0U || height == 0U) {
+  if (path == nullptr || width == 0U || height == 0U)
+  {
     return std::unexpected(BmpError::InvalidArgument);
   }
   if (width > static_cast<std::uint32_t>(
                   std::numeric_limits<std::int32_t>::max()) ||
-      height > static_cast<std::uint32_t>(
-                   std::numeric_limits<std::int32_t>::max())) {
+      height >
+          static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()))
+  {
     return std::unexpected(BmpError::DimensionOverflow);
   }
 
   const auto ExpectedPixels =
       static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height);
-  if (ExpectedPixels != pixels.size()) {
+  if (ExpectedPixels != pixels.size())
+  {
     return std::unexpected(BmpError::PixelCountMismatch);
   }
 
@@ -97,12 +115,14 @@ inline std::expected<void, BmpError> WriteBmp24(const char* path,
   const std::uint64_t RowStride = (RowBytes + 3U) & ~std::uint64_t{3U};
   const std::uint64_t PixelBytes = RowStride * height;
   const std::uint64_t FileSize = PixelOffset + PixelBytes;
-  if (FileSize > std::numeric_limits<std::uint32_t>::max()) {
+  if (FileSize > std::numeric_limits<std::uint32_t>::max())
+  {
     return std::unexpected(BmpError::FileTooLarge);
   }
 
   std::ofstream output(path, std::ios::binary);
-  if (!output) {
+  if (!output)
+  {
     return std::unexpected(BmpError::FileOpenFailed);
   }
 
@@ -117,13 +137,16 @@ inline std::expected<void, BmpError> WriteBmp24(const char* path,
       !detail::WriteU32(output, 0U) ||
       !detail::WriteU32(output, static_cast<std::uint32_t>(PixelBytes)) ||
       !detail::WriteU32(output, 0U) || !detail::WriteU32(output, 0U) ||
-      !detail::WriteU32(output, 0U) || !detail::WriteU32(output, 0U)) {
+      !detail::WriteU32(output, 0U) || !detail::WriteU32(output, 0U))
+  {
     return std::unexpected(BmpError::WriteFailed);
   }
 
-  for (std::uint32_t row = 0; row < height; ++row) {
+  for (std::uint32_t row = 0; row < height; ++row)
+  {
     const std::uint32_t SourceY = height - row - 1U;
-    for (std::uint32_t x = 0; x < width; ++x) {
+    for (std::uint32_t x = 0; x < width; ++x)
+    {
       const std::size_t PixelIndex =
           static_cast<std::size_t>(SourceY) * width + x;
       const auto& pixel = pixels[PixelIndex];
@@ -132,12 +155,14 @@ inline std::expected<void, BmpError> WriteBmp24(const char* path,
       output.write(reinterpret_cast<const char*>(Bytes.data()),
                    static_cast<std::streamsize>(Bytes.size()));
     }
-    for (std::uint64_t padding = RowBytes; padding < RowStride; ++padding) {
+    for (std::uint64_t padding = RowBytes; padding < RowStride; ++padding)
+    {
       output.put('\0');
     }
   }
 
-  if (!output) {
+  if (!output)
+  {
     return std::unexpected(BmpError::WriteFailed);
   }
 

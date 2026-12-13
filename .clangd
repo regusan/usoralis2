@@ -1,2 +1,4 @@
 CompileFlags:
   CompilationDatabase: build/debug
+  Remove: [-freflection]
+  Add: [-DUSORALIS_STATIC_ANALYSIS]

@@ -1,0 +1,7 @@
+add_executable(usoralis-raster-bench RasterBench.cpp)
+add_executable(usoralis-attribute-check AttributeCheck.cpp)
+foreach(target usoralis-raster-bench usoralis-attribute-check)
+    target_link_libraries(${target} PRIVATE usoralis)
+endforeach()
+add_test(NAME raster-coverage COMMAND usoralis-raster-bench --check)
+add_test(NAME raster-attributes COMMAND usoralis-attribute-check)

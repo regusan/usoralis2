@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'feat/**'
   pull_request:
   workflow_dispatch:
 
@@ -15,39 +16,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  host:
-    name: Host BMP
+  format:
+    name: Format (Clang 22)
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
       - name: Setup development environment
         run: bash scripts/setup-ubuntu.sh
+      - name: Check format
+        run: |
+          find include src example tests -type f \( \
+            -name '*.hpp' -o -name '*.cpp' -o -name '*.inl' \) -print0 |
+            xargs -0 clang-format-22 --dry-run --Werror
 
+      - name: Show formatting changes
+        if: failure()
+        run: |
+          find include src example tests -type f \( -name '*.hpp' -o -name '*.cpp' -o -name '*.inl' \) -print0 |
+            xargs -0 clang-format-22 -i
+          git diff -- include src example tests
+
+  tidy:
+    name: Static analysis (Clang 22)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup development environment
+        run: bash scripts/setup-ubuntu.sh
+      - name: Configure static analysis
+        run: cmake --preset tidy
+      - name: Run clang-tidy
+        run: cmake --build --preset tidy
+
+  host:
+    name: Host BMP (GCC 16)
+    runs-on: ubuntu-24.04
+    container: gcc:16.2.0-trixie
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Setup development environment
+        run: apt-get update && apt-get install -y cmake ninja-build
       - name: Configure Debug
         run: cmake --preset debug
-
-      - name: Check format
-        run: cmake --build --preset debug --target format-check
-
       - name: Build Debug
         run: cmake --build --preset debug --parallel
-
-      - name: Check clangd
-        run: clangd-22 --check=example/bmp/main.cpp
-
       - name: Test Debug
         run: ctest --preset debug
-
-      - name: Configure clang-tidy
-        run: cmake --preset lint
-
-      - name: Run clang-tidy
-        run: cmake --build --preset lint --parallel
-
       - name: Configure Release
         run: cmake --preset release
-
       - name: Build Release
         run: cmake --build --preset release --parallel
+      - name: Test Release
+        run: ctest --test-dir build/release --output-on-failure
+      - name: Upload Bunny renderings
+        uses: actions/upload-artifact@v4
+        with:
+          name: bunny-renderings
+          path: build/release/example/bmp/bunny_*.bmp
+          if-no-files-found: error

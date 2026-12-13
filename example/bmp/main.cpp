@@ -1,61 +1,56 @@
 #include "BmpWriter.hpp"
+#include "Scene.hpp"
 
-#include <usoralis/Shader.hpp>
-
-#include <glm/vec2.hpp>
-
-#include <cstdint>
 #include <iostream>
 #include <vector>
 
-namespace {
+using namespace usoralis;
+using namespace usoralis::example;
 
-struct Uniform {};
+/// @brief 実行入口。
+int main()
+{
+  // 同じシェーダーを使える、異なる属性構成のMeshを2個用意
+  const Vec2 PositionsA[] = {{-0.85f, -0.8f}, {0.85f, -0.8f}, {0, 0.85f}};
+  const Vec2 PositionsB[] = {
+      {-0.7f, -0.7f}, {0.7f, -0.7f}, {0.7f, 0.7f}, {-0.7f, 0.7f}};
+  const Uv UvA[] = {{0, 0}, {1, 0}, {0.5f, 1}};
+  const Uv UvB[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+  const float Unused[] = {1, 1, 1};
+  const uint16_t IndicesA[] = {0, 1, 2};
+  const uint16_t IndicesB[] = {0, 1, 2, 0, 2, 3};
+  const Stream StreamsA[] = {SoA("position", PositionsA), SoA("unused", Unused),
+                             SoA("uv", UvA)};
+  const Stream StreamsB[] = {SoA("uv", UvB), SoA("position", PositionsB)};
+  const Mesh MeshA{StreamsA, IndicesA, 3}, MeshB{StreamsB, IndicesB, 4};
+  const VertexUniform VsUniform{0, 2};
+  const PixelUniform PsUniform{1};
 
-struct FragmentInput {
-  glm::vec2 uv;
-};
-
-}  // namespace
-
-int main(int argc, char** argv) {
-  constexpr std::uint32_t Width = 256U;
-  constexpr std::uint32_t Height = 256U;
-
-  const char* outputPath = argc >= 2 ? argv[1] : "output.bmp";
-  const Uniform UniformData{};
-  const auto ShaderProgram =
-      usoralis::MakeShader<Uniform, FragmentInput, usoralis::example::Rgb8>(
-          [](const FragmentInput& input, const Uniform&) {
-            return usoralis::example::Rgb8{
-                static_cast<std::uint8_t>(input.uv.x * 255.0F),
-                static_cast<std::uint8_t>(input.uv.y * 255.0F), 128U};
-          });
-
-  const std::size_t PixelCount = static_cast<std::size_t>(Width) * Height;
-  std::vector<usoralis::example::Rgb8> pixels(PixelCount);
-  for (std::uint32_t y = 0; y < Height; ++y) {
-    for (std::uint32_t x = 0; x < Width; ++x) {
-      const FragmentInput Input{
-          glm::vec2{
-              static_cast<float>(x) / static_cast<float>(Width - 1U),
-              static_cast<float>(y) / static_cast<float>(Height - 1U),
-          },
-      };
-      pixels[static_cast<std::size_t>(y) * Width + x] =
-          ShaderProgram(Input, UniformData);
+  // 実行時に同じ型のMesh/BoundShaderを切り替える
+  const char* paths[] = {"mesh_a_uv.bmp", "mesh_a_lit.bmp", "mesh_b_lit.bmp"};
+  for (int i = 0; i < 3; ++i)
+  {
+    const Mesh& mesh = i == 2 ? MeshB : MeshA;
+    auto pixel = i == 0 ? PixelUv(PsUniform) : PixelLit(PsUniform);
+    Framebuffer target;
+    Draw(mesh, Vertex(VsUniform), pixel, target);
+    std::cout << "Mesh " << (i == 2 ? 'B' : 'A') << " / Pixel "
+              << (i == 0 ? "Uv" : "Lit") << '\n';
+    // レンダラーのRGB888をBMPライターの形式に変換する。
+    std::vector<Rgb8> pixels;
+    pixels.reserve(target.pixels.size());
+    for (const auto& color : target.pixels)
+    {
+      pixels.push_back({color.r, color.g, color.b});
     }
+    const auto Result =
+        WriteBmp24(paths[i], pixels, Framebuffer::Width, Framebuffer::Height);
+    if (!Result)
+    {
+      std::cerr << BmpErrorMessage(Result.error()) << '\n';
+      return 1;
+    }
+    std::cout << "Saved: " << paths[i] << '\n';
   }
-
-  const auto WriteResult =
-      usoralis::example::WriteBmp24(outputPath, pixels, Width, Height);
-  if (!WriteResult) {
-    std::cerr << "BMPの書き出しに失敗しました: "
-              << usoralis::example::BmpErrorMessage(WriteResult.error()) << " ("
-              << outputPath << ")\n";
-    return 1;
-  }
-
-  std::cout << "BMPを書き出しました: " << outputPath << '\n';
   return 0;
 }
