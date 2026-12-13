@@ -38,12 +38,15 @@ docker run --rm -v "$PWD:/work" -w /work gcc:16.2.0-trixie bash -c 'apt-get upda
 
 ```bash
 ./build/debug/example/bmp/usoralis-bmp
+./build/release/example/bmp/usoralis-bunny
 ./build/release/tests/usoralis-raster-bench --check
 ./build/release/tests/usoralis-raster-bench > results.csv
 ./build/release/tests/usoralis-attribute-check
 ```
 
 Scanline2のBMPサンプルが3枚のBMPを出力する。ベンチマークは初期版・重心座標増分版・属性増分版を比較する。
+
+Stanford Bunny（35,947頂点、69,451三角形）の位置・法線・インデックスをヘッダーから参照し、3方向のBMPを出力する。深度テスト未実装のため、サンプル内で三角形の平均深度を使って奥から手前へ整列する。描画順による近似であり、正確な遮蔽判定ではない。アセットの出典・利用条件は `example/bmp/assets/README.md` を参照。
 
 ## フォーマットと静的解析
 

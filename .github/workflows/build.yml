@@ -63,3 +63,9 @@ jobs:
         run: cmake --build --preset release --parallel
       - name: Test Release
         run: ctest --test-dir build/release --output-on-failure
+      - name: Upload Bunny renderings
+        uses: actions/upload-artifact@v4
+        with:
+          name: bunny-renderings
+          path: build/release/example/bmp/bunny_*.bmp
+          if-no-files-found: error

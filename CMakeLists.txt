@@ -68,6 +68,7 @@ if(USORALIS_STATIC_ANALYSIS)
         COMMAND ${CLANG_TIDY_EXECUTABLE} -p ${CMAKE_BINARY_DIR}
             ${CMAKE_CURRENT_SOURCE_DIR}/src/Renderer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/example/bmp/main.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/example/bmp/Bunny.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/AttributeCheck.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/RasterBench.cpp
         VERBATIM
@@ -83,7 +84,7 @@ endif()
 
 # 静的解析用のダミー実装は実行用ターゲットとしてビルドしない。
 if(USORALIS_STATIC_ANALYSIS)
-    set_target_properties(usoralis usoralis-bmp PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    set_target_properties(usoralis usoralis-bmp usoralis-bunny PROPERTIES EXCLUDE_FROM_ALL TRUE)
     if(BUILD_TESTING)
         set_target_properties(usoralis-raster-bench usoralis-attribute-check
             PROPERTIES EXCLUDE_FROM_ALL TRUE)
