@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'feat/**'
   pull_request:
   workflow_dispatch:
 
@@ -27,6 +28,18 @@ jobs:
           find include src example tests -type f \( \
             -name '*.hpp' -o -name '*.cpp' -o -name '*.inl' \) -print0 |
             xargs -0 clang-format-22 --dry-run --Werror
+
+  tidy:
+    name: Static analysis (Clang 22)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup development environment
+        run: bash scripts/setup-ubuntu.sh
+      - name: Configure static analysis
+        run: cmake --preset tidy
+      - name: Run clang-tidy
+        run: cmake --build --preset tidy
 
   host:
     name: Host BMP (GCC 16)

@@ -19,6 +19,17 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "tidy",
+      "displayName": "Clang 22 static analysis",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/tidy",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++-22",
+        "USORALIS_STATIC_ANALYSIS": "ON",
+        "BUILD_TESTING": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -29,6 +40,13 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "tidy",
+      "configurePreset": "tidy",
+      "targets": [
+        "tidy"
+      ]
     }
   ],
   "testPresets": [

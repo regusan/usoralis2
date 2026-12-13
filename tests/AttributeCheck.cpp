@@ -9,16 +9,14 @@
 using namespace usoralis;
 using namespace usoralis::example;
 using namespace usoralis::detail;
-// clang-format off
 /// @brief 補間方式の検証に用いる入力属性。
 struct MixedIn
 {
-  [[=Perspective]] Uv uv;
-  [[=NoPerspective]] float light;
-  [[=Perspective]] float extra;
-  [[=Flat]] uint32_t id;
+  USORALIS_INTERPOLATION(Perspective) Uv uv;
+  USORALIS_INTERPOLATION(NoPerspective) float light;
+  USORALIS_INTERPOLATION(Perspective) float extra;
+  USORALIS_INTERPOLATION(Flat) uint32_t id;
 };
-// clang-format on
 /// @brief 検証用の補間結果の格納先。
 struct CaptureUniform
 {

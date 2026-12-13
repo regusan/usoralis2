@@ -38,21 +38,17 @@ struct VertexOut
   float light;
   uint32_t id;
 };
-// clang-format off
 /// @brief 透視補正付きUVシェーダーの入力。
 struct UvIn
 {
-  [[=Perspective]] Uv uv;
+  USORALIS_INTERPOLATION(Perspective) Uv uv;
 };
-// clang-format on
-// clang-format off
 /// @brief 線形補間とFlat補間を用いるシェーダーの入力。
 struct LitIn
 {
-  [[=NoPerspective]] float light;
-  [[=Flat]] uint32_t id;
+  USORALIS_INTERPOLATION(NoPerspective) float light;
+  USORALIS_INTERPOLATION(Flat) uint32_t id;
 };
-// clang-format on
 /// @brief サンプル頂点シェーダーのUniform。
 struct VertexUniform
 {

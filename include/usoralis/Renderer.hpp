@@ -8,6 +8,16 @@
 #include <string_view>
 #include "detail/Types.hpp"
 
+// 静的解析時のみC++26のアノテーション構文を除外する。
+#if defined(USORALIS_STATIC_ANALYSIS)
+#if !defined(__clang__)
+#error "USORALIS_STATIC_ANALYSIS requires Clang"
+#endif
+#define USORALIS_INTERPOLATION(Mode)
+#else
+#define USORALIS_INTERPOLATION(Mode) [[=Mode]]
+#endif
+
 namespace usoralis
 {
 

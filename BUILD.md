@@ -52,7 +52,14 @@ cmake --build --preset debug --target format
 cmake --build --preset debug --target format-check
 ```
 
-`clangd-22` / `clang-tidy-22`のリフレクション対応は未確認。現時点ではclang-tidyのビルドプリセットを設けず、既存の`.clang-tidy`は将来の対応に備えて維持する。VS Codeは`build/debug/compile_commands.json`を参照する。
+静的解析時は `USORALIS_STATIC_ANALYSIS` を有効にし、Clang非対応のリフレクション構文だけを除外する。補間指定は `USORALIS_INTERPOLATION(Perspective)` などを使い、GCCでは従来のアノテーションに展開される。
+
+```bash
+cmake --preset tidy
+cmake --build --preset tidy
+```
+
+静的解析用のメンバー列挙は空実装なので、展開されるラムダの特殊化までは検査できない。描画結果の検証には通常のGCCビルドを使用すること。VS Codeのclangdは `build/debug/compile_commands.json` を参照し、`.clangd` でリフレクション用オプションを除外する。
 
 ## 現在の制約
 

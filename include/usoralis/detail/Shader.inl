@@ -3,11 +3,22 @@
 // テンプレート実装専用。公開ヘッダの末尾から取り込む。
 #include <concepts>
 #include <cstring>
+#if !defined(USORALIS_STATIC_ANALYSIS)
 #include <meta>
+#endif
 #include <utility>
 
 namespace usoralis::detail
 {
+
+#if defined(USORALIS_STATIC_ANALYSIS)
+/// @brief 静的解析時はリフレクションによるメンバー展開を省略する。
+/// @note 実行用のシェーダーを生成するための実装ではない。
+template <class T, class F>
+constexpr void Fields(F)
+{
+}
+#else
 
 // 未指定の属性はPerspectiveとして扱う。
 // clang-format off
@@ -40,6 +51,8 @@ constexpr void Fields(F f)
   }
 }
 // clang-format on
+#endif
+
 /// @brief メンバーポインタMが指すデータ型（参照・cv修飾を除く）。
 template <class T, auto M>
 using MemberType = std::remove_cvref_t<decltype(std::declval<T&>().*M)>;

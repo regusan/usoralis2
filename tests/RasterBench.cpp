@@ -17,13 +17,11 @@ namespace usoralis::detail
 using namespace usoralis;
 using namespace usoralis::example;
 using namespace usoralis::detail;
-// clang-format off
 /// @brief Flat補間だけを使用する入力。
 struct FlatIn
 {
-  [[=Flat]] uint32_t id;
+  USORALIS_INTERPOLATION(Flat) uint32_t id;
 };
-// clang-format on
 /// @brief Flat属性を色に変換する。
 Color FlatMain(const FlatIn& in, const PixelUniform&)
 {

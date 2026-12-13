@@ -1,7 +1,15 @@
 cmake_minimum_required(VERSION 3.25)
 project(uSoralis2 LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 26)
+option(USORALIS_STATIC_ANALYSIS "Configure Clang-only static analysis (not runnable)" OFF)
+if(USORALIS_STATIC_ANALYSIS)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "Static analysis requires Clang")
+    endif()
+    set(CMAKE_CXX_STANDARD 23)
+else()
+    set(CMAKE_CXX_STANDARD 26)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -11,7 +19,7 @@ set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/glm EXCLUDE_FROM_ALL)
 
-if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS 16)
+if(NOT USORALIS_STATIC_ANALYSIS AND (NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS 16))
     message(FATAL_ERROR "GCC 16 or later is required for C++26 reflection")
 endif()
 
@@ -20,8 +28,13 @@ target_include_directories(usoralis PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
 target_link_libraries(usoralis PUBLIC glm::glm-header-only)
-target_compile_features(usoralis PUBLIC cxx_std_26)
-target_compile_options(usoralis PUBLIC -freflection)
+if(USORALIS_STATIC_ANALYSIS)
+    target_compile_features(usoralis PUBLIC cxx_std_23)
+    target_compile_definitions(usoralis PUBLIC USORALIS_STATIC_ANALYSIS)
+else()
+    target_compile_features(usoralis PUBLIC cxx_std_26)
+    target_compile_options(usoralis PUBLIC -freflection)
+endif()
 
 file(GLOB_RECURSE USORALIS_FORMAT_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp"
@@ -49,9 +62,30 @@ else()
     message(STATUS "clang-format was not found; format targets are disabled")
 endif()
 
+if(USORALIS_STATIC_ANALYSIS)
+    find_program(CLANG_TIDY_EXECUTABLE NAMES clang-tidy-22 REQUIRED)
+    add_custom_target(tidy
+        COMMAND ${CLANG_TIDY_EXECUTABLE} -p ${CMAKE_BINARY_DIR}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/Renderer.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/example/bmp/main.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/AttributeCheck.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/RasterBench.cpp
+        VERBATIM
+    )
+endif()
+
 include(CTest)
 add_subdirectory(example/bmp)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)
+endif()
+
+# 静的解析用のダミー実装は実行用ターゲットとしてビルドしない。
+if(USORALIS_STATIC_ANALYSIS)
+    set_target_properties(usoralis usoralis-bmp PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    if(BUILD_TESTING)
+        set_target_properties(usoralis-raster-bench usoralis-attribute-check
+            PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    endif()
 endif()
