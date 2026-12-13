@@ -1,18 +1,41 @@
 #include <usoralis/pico/Display.hpp>
 
+#include <hardware/clocks.h>
 #include <hardware/dma.h>
+#include <hardware/regs/pio.h>
+
+#include "LcdTx.pio.h"
 #include <pico/stdlib.h>
 
+#include <algorithm>
 #include <cstdio>
 
 namespace usoralis::pico
 {
 
 Display::Display(DisplayConfig config)
-    : config(config), channel(dma_claim_unused_channel(true))
+    : config(config),
+      channel(dma_claim_unused_channel(true)),
+      sm(pio_claim_unused_sm(pio, true)),
+      offset(pio_add_program(pio, &lcd_tx_program)),
+      baudRate(0)
 {
-  const auto ActualBaudRate = spi_init(config.spi, config.baudRate);
-  std::printf("SPI: %u Hz\n", ActualBaudRate);
+  spi_init(config.spi, config.baudRate);
+  const auto SysHz = clock_get_hz(clk_sys);
+  // 整数分周でSCKのHigh/Low幅を一定に保つ。
+  const auto Divider = std::max(1u, (SysHz + 2 * config.baudRate - 1) /
+                                        (2 * config.baudRate));
+  baudRate = SysHz / (2 * Divider);
+  auto smConfig = lcd_tx_program_get_default_config(offset);
+  sm_config_set_out_pins(&smConfig, config.mosi, 1);
+  sm_config_set_sideset_pins(&smConfig, config.sck);
+  sm_config_set_out_shift(&smConfig, false, true, 16);
+  sm_config_set_fifo_join(&smConfig, PIO_FIFO_JOIN_TX);
+  sm_config_set_clkdiv(&smConfig, static_cast<float>(Divider));
+  pio_sm_init(pio, sm, offset, &smConfig);
+  pio_sm_set_consecutive_pindirs(pio, sm, config.sck, 1, true);
+  pio_sm_set_consecutive_pindirs(pio, sm, config.mosi, 1, true);
+  std::printf("PIO SPI: %lu Hz\n", static_cast<unsigned long>(baudRate));
   spi_set_format(config.spi, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
   gpio_set_function(config.sck, GPIO_FUNC_SPI);
   gpio_set_function(config.mosi, GPIO_FUNC_SPI);
@@ -66,6 +89,9 @@ Display::Display(DisplayConfig config)
 
 Display::~Display()
 {
+  Wait();
+  pio_sm_unclaim(pio, sm);
+  pio_remove_program(pio, &lcd_tx_program, offset);
   dma_channel_unclaim(channel);
 }
 
@@ -109,62 +135,89 @@ void Display::BeginFrame()
   busy_wait_us_32(1);
 }
 
-void Display::Pack(std::span<const Color> source, std::span<uint8_t> dest)
+void Display::Submit(const Framebuffer& target)
 {
-  for (size_t x = 0; x < source.size(); ++x)
+  Wait();
+  BeginFrame();
+  pio_sm_set_enabled(pio, sm, false);
+  pio_sm_clear_fifos(pio, sm);
+  pio_sm_restart(pio, sm);
+  pio_sm_exec(pio, sm, pio_encode_jmp(offset));
+  pio_gpio_init(pio, config.sck);
+  pio_gpio_init(pio, config.mosi);
+  // 16bitのナローストアはFIFOの両ハーフワードに複製される。
+  auto dmaConfig = dma_channel_get_default_config(channel);
+  channel_config_set_transfer_data_size(&dmaConfig, DMA_SIZE_16);
+  channel_config_set_read_increment(&dmaConfig, true);
+  channel_config_set_write_increment(&dmaConfig, false);
+  channel_config_set_dreq(&dmaConfig, pio_get_dreq(pio, sm, true));
+  pio_sm_set_enabled(pio, sm, true);
+  dma_channel_configure(channel, &dmaConfig, &pio->txf[sm],
+                        target.pixels.data(), target.pixels.size(), true);
+  pending = true;
+}
+
+void Display::Wait()
+{
+  if (!pending)
   {
-    const auto& color = source[x];
-    const uint16_t Packed =
-        ((color.r & 0xf8u) << 8) | ((color.g & 0xfcu) << 3) | (color.b >> 3);
-    dest[x * 2] = static_cast<uint8_t>(Packed >> 8);
-    dest[x * 2 + 1] = static_cast<uint8_t>(Packed);
+    return;
   }
+  dma_channel_wait_for_finish_blocking(channel);
+  // DMA終了はFIFOへの書き込み終了。最後のビットの送信まで待つ。
+  const uint32_t Stall = 1u << (PIO_FDEBUG_TXSTALL_LSB + sm);
+  pio->fdebug = Stall;
+  while (!(pio->fdebug & Stall))
+  {
+    tight_loop_contents();
+  }
+  pio_sm_set_enabled(pio, sm, false);
+  busy_wait_us_32(1);
+  gpio_put(config.cs, true);
+  gpio_set_function(config.sck, GPIO_FUNC_SPI);
+  gpio_set_function(config.mosi, GPIO_FUNC_SPI);
+  pending = false;
 }
 
 void Display::Present(const Framebuffer& target)
 {
-  BeginFrame();
-  auto dmaConfig = dma_channel_get_default_config(channel);
-  channel_config_set_transfer_data_size(&dmaConfig, DMA_SIZE_8);
-  channel_config_set_read_increment(&dmaConfig, true);
-  channel_config_set_write_increment(&dmaConfig, false);
-  channel_config_set_dreq(&dmaConfig, spi_get_dreq(config.spi, true));
-
-  for (int y = 0; y < Framebuffer::Height; ++y)
-  {
-    Pack(std::span{target.pixels}.subspan(y * Framebuffer::Width,
-                                          Framebuffer::Width),
-         line);
-    dma_channel_configure(channel, &dmaConfig, &spi_get_hw(config.spi)->dr,
-                          line.data(), line.size(), true);
-    dma_channel_wait_for_finish_blocking(channel);
-  }
-  EndFrame();
+  Submit(target);
+  Wait();
 }
 
-void Display::PresentPacked(std::span<const uint8_t> pixels, bool dma)
+void Display::PresentSpi(const Framebuffer& target, bool dma)
 {
-  if (pixels.size() != Framebuffer::Width * Framebuffer::Height * 2)
-  {
-    return;
-  }
+  Wait();
   BeginFrame();
+  spi_set_format(config.spi, 16, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
+  const auto* data = reinterpret_cast<const uint16_t*>(target.pixels.data());
   if (dma)
   {
     auto dmaConfig = dma_channel_get_default_config(channel);
-    channel_config_set_transfer_data_size(&dmaConfig, DMA_SIZE_8);
+    channel_config_set_transfer_data_size(&dmaConfig, DMA_SIZE_16);
     channel_config_set_read_increment(&dmaConfig, true);
     channel_config_set_write_increment(&dmaConfig, false);
     channel_config_set_dreq(&dmaConfig, spi_get_dreq(config.spi, true));
     dma_channel_configure(channel, &dmaConfig, &spi_get_hw(config.spi)->dr,
-                          pixels.data(), pixels.size(), true);
+                          data, target.pixels.size(), true);
     dma_channel_wait_for_finish_blocking(channel);
   }
   else
   {
-    spi_write_blocking(config.spi, pixels.data(), pixels.size());
+    spi_write16_blocking(config.spi, data, target.pixels.size());
   }
   EndFrame();
+  spi_set_format(config.spi, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
+}
+
+uint32_t Display::BaudRate() const
+{
+  return baudRate;
+}
+
+uint32_t Display::SpiBaudRate() const
+{
+  return spi_get_baudrate(config.spi);
 }
 
 void Display::EndFrame()

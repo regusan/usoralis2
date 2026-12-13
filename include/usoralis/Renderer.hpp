@@ -74,6 +74,23 @@ struct Color
   uint8_t r, g, b;
 };
 
+/// @brief RGB565のネイティブ画素。シェーダーのRGB888から書き込み時に変換する。
+struct Rgb565
+{
+  uint16_t value = 0;
+
+  constexpr Rgb565() = default;
+  constexpr Rgb565(uint8_t r, uint8_t g, uint8_t b)
+      : value(static_cast<uint16_t>(((r & 0xf8u) << 8) |
+                                    ((g & 0xfcu) << 3) | (b >> 3)))
+  {
+  }
+  constexpr Rgb565(Color color) : Rgb565(color.r, color.g, color.b)
+  {
+  }
+};
+static_assert(sizeof(Rgb565) == 2);
+
 /// @brief 固定解像度のフレームバッファ。
 struct Framebuffer
 {
@@ -84,7 +101,12 @@ struct Framebuffer
   static constexpr int Width = 320;
 #endif
   static constexpr int Height = 240;
-  std::array<Color, Width * Height> pixels{};
+#if defined(USORALIS_FRAMEBUFFER_RGB565)
+  using Pixel = Rgb565;
+#else
+  using Pixel = Color;
+#endif
+  std::array<Pixel, Width * Height> pixels{};
 };
 
 /// @brief Uniformを束縛した頂点シェーダー。

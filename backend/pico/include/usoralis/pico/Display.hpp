@@ -1,12 +1,13 @@
 #pragma once
 
+#include <hardware/pio.h>
 #include <hardware/spi.h>
 #include <usoralis/Renderer.hpp>
 
 namespace usoralis::pico
 {
 
-/// @brief SPI接続のST7789用設定（240×240、旧uSolaris筐体）。
+/// @brief SPI接続のST7789用設定。
 struct DisplayConfig
 {
   spi_inst_t* spi;
@@ -16,7 +17,7 @@ struct DisplayConfig
   uint8_t madctl = 0x60;
 };
 
-/// @brief ST7789へのRGB565転送を担当する。
+/// @brief RGB565のフレームをPIOとDMAで直接送信する。
 class Display
 {
  public:
@@ -25,12 +26,18 @@ class Display
   Display(const Display&) = delete;
   Display& operator=(const Display&) = delete;
 
-  /// @brief RGB888から1行ずつ変換し、DMAで転送する。
+  /// @brief 転送終了まで待つ。送信中のバッファは変更しないこと。
+  void Wait();
+  /// @brief 前回の転送を待ち、新しい非同期転送を開始する。
+  void Submit(const Framebuffer& target);
+  /// @brief 同期転送を行う。
   void Present(const Framebuffer& target);
-  /// @brief 変換済みのRGB565（上位バイト先頭）を1フレーム転送する。
-  void PresentPacked(std::span<const uint8_t> pixels, bool dma);
-  /// @brief RGB888を上位バイト先頭のRGB565に変換する。
-  static void Pack(std::span<const Color> source, std::span<uint8_t> dest);
+  /// @brief ハードウェアSPIで比較用のCPU/DMA転送を行う。
+  void PresentSpi(const Framebuffer& target, bool dma);
+  /// @brief PIOによるSCKの設定周波数。
+  uint32_t BaudRate() const;
+  /// @brief ハードウェアSPIの設定周波数。
+  uint32_t SpiBaudRate() const;
 
  private:
   void BeginFrame();
@@ -38,7 +45,11 @@ class Display
   void Command(uint8_t command, std::span<const uint8_t> data = {});
   DisplayConfig config;
   int channel;
-  std::array<uint8_t, Framebuffer::Width * 2> line{};
+  PIO pio = pio0;
+  unsigned sm;
+  unsigned offset;
+  uint32_t baudRate;
+  bool pending = false;
 };
 
 }  // namespace usoralis::pico

@@ -1,0 +1,7 @@
+; ST7789用のMSB first、SPIモード0。空FIFOでSCKをLowに保つ。
+.program lcd_tx
+.side_set 1
+.wrap_target
+    out pins, 1 side 0
+    nop         side 1
+.wrap

@@ -45,7 +45,7 @@ target_include_directories(usoralis PUBLIC
 )
 target_link_libraries(usoralis PUBLIC glm::glm-header-only)
 if(USORALIS_PICO)
-    target_compile_definitions(usoralis PUBLIC USORALIS_FRAMEBUFFER_WIDTH=240)
+    target_compile_definitions(usoralis PUBLIC USORALIS_FRAMEBUFFER_WIDTH=240 USORALIS_FRAMEBUFFER_RGB565)
 endif()
 if(USORALIS_STATIC_ANALYSIS)
     target_compile_features(usoralis PUBLIC cxx_std_23)
