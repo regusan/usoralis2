@@ -176,6 +176,7 @@ inline void PrintResults()
   stdio_flush();
 }
 
+VertexCacheStats LastCacheStats();
 void RunCpuMemory();
 void RunDisplay(pico::Display& display, Framebuffer& target);
 void RunGraphics(pico::Display& display, Framebuffer& target);

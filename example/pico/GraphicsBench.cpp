@@ -93,6 +93,11 @@ constexpr auto PerspectivePs = MakePixelShader<PerspectiveColor>();
 constexpr auto FourPs = MakePixelShader<FourColor>();
 constexpr auto EightPs = MakePixelShader<EightColor>();
 constexpr unsigned UniqueTriangles = 256;
+std::array<std::byte, 8192> renderWorkspace;
+RenderContext renderContext{renderWorkspace};
+Pipeline bunnyPipeline;
+const uint16_t* bunnyIndices = nullptr;
+int bunnyShader = -1;
 
 Vec2 ToNdc(float x, float y)
 {
@@ -184,10 +189,22 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
   const BoundPixelShader shaders[] = {
       UnlitPs(Pu), FlatPs(Pu), LinearPs(Pu), PerspectivePs(Pu),
       PixelUv(Pu), FourPs(Pu), EightPs(Pu)};
+  const auto Vs = shader == 4 ? Vertex(Vu) : TriVs(Vu);
+  Pipeline pipeline;
+  if (PreparePipeline(pipeline, mesh, Vs, shaders[shader]) !=
+      DrawResult::Success)
+  {
+    ++skippedCases;
+    return;
+  }
   auto render = [&](Framebuffer& buffer)
   {
     buffer.pixels.fill({10, 15, 24});
-    Draw(mesh, shader == 4 ? Vertex(Vu) : TriVs(Vu), shaders[shader], buffer);
+    if (Draw(renderContext, pipeline, Vs, shaders[shader], buffer) !=
+        DrawResult::Success)
+    {
+      panic("triangle draw failed");
+    }
   };
   auto draw = [&]
   {
@@ -332,7 +349,22 @@ void DrawBunny(Framebuffer& target, float angle, int shader,
           default:
             break;
         }
-        Draw(mesh, vs, ps, target, &BenchmarkDepth());
+        // LOD・シェーダーの変更時だけIndexを検証して再リンクする。
+        if (bunnyIndices != indices || bunnyShader != shader)
+        {
+          if (PreparePipeline(bunnyPipeline, mesh, vs, ps) !=
+              DrawResult::Success)
+          {
+            panic("bunny pipeline link failed");
+          }
+          bunnyIndices = indices;
+          bunnyShader = shader;
+        }
+        if (Draw(renderContext, bunnyPipeline, vs, ps, target,
+                 &BenchmarkDepth()) != DrawResult::Success)
+        {
+          panic("bunny draw failed");
+        }
       },
       pitch, distance, offsetX);
 }
@@ -378,6 +410,9 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
         draw(false);
       },
       0, V, 1, rotate ? 36 : 30, nullptr, Cycle);
+  const auto Stats = LastCacheStats();
+  printf("BENCH_CACHE,%s,%d,%u,%u\n", name, parameter,
+         static_cast<unsigned>(Stats.hits), static_cast<unsigned>(Stats.misses));
   frame = 0;
   Measure(
       name, parameter, "frames", 1,
@@ -389,6 +424,11 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
 }
 
 }  // namespace
+
+VertexCacheStats LastCacheStats()
+{
+  return renderContext.cacheStats;
+}
 
 void RunGraphics(pico::Display& display, Framebuffer& target)
 {

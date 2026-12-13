@@ -105,10 +105,153 @@ void CheckVertexCache()
   }
 }
 
+struct DepthVertex
+{
+  Vec4 clipPosition;
+};
+
+struct DepthUniform
+{
+  Color color;
+  size_t* shaded;
+};
+
+struct DepthPixel
+{
+};
+
+/// @brief クリップ座標をそのまま出力する。
+DepthVertex DepthVertexMain(const DepthVertex& in, const DepthUniform&)
+{
+  return in;
+}
+
+/// @brief 深度通過したピクセル数を記録する。
+Color DepthPixelMain(const DepthPixel&, const DepthUniform& uniform)
+{
+  ++*uniform.shaded;
+  return uniform.color;
+}
+
+/// @brief 複数Drawで深度を共有し、隠れたピクセルのPS実行を防ぐ。
+void CheckDepthDraw()
+{
+  const Vec4 Near[] = {{-0.75f, -0.75f, -0.5f, 1},
+                       {0.75f, -0.75f, -0.5f, 1},
+                       {0, 0.75f, -0.5f, 1}};
+  const Vec4 Far[] = {{-0.75f, -0.75f, 0.5f, 1},
+                      {0.75f, -0.75f, 0.5f, 1},
+                      {0, 0.75f, 0.5f, 1}};
+  const Stream NearStreams[] = {SoA("clipPosition", Near)};
+  const Stream FarStreams[] = {SoA("clipPosition", Far)};
+  const uint16_t Indices[] = {0, 1, 2};
+  const Mesh NearMesh{NearStreams, Indices, 3};
+  const Mesh FarMesh{FarStreams, Indices, 3};
+  constexpr auto Vs = MakeVertexShader<DepthVertexMain>();
+  constexpr auto Ps = MakePixelShader<DepthPixelMain>();
+  size_t nearCount = 0, farCount = 0;
+  const DepthUniform Nu{{255, 0, 0}, &nearCount};
+  const DepthUniform Fu{{0, 255, 0}, &farCount};
+  Pipeline nearPipeline, farPipeline;
+  if (PreparePipeline(nearPipeline, NearMesh, Vs(Nu), Ps(Nu)) !=
+          DrawResult::Success ||
+      PreparePipeline(farPipeline, FarMesh, Vs(Fu), Ps(Fu)) !=
+          DrawResult::Success)
+  {
+    std::abort();
+  }
+  std::array<std::byte, 2048> workspace;
+  RenderContext context{workspace};
+  Framebuffer a, b;
+  DepthBuffer depth;
+  depth.Clear();
+  if (Draw(context, nearPipeline, Vs(Nu), Ps(Nu), a, &depth) !=
+          DrawResult::Success ||
+      Draw(context, farPipeline, Vs(Fu), Ps(Fu), a, &depth) !=
+          DrawResult::Success ||
+      nearCount == 0 || farCount != 0)
+  {
+    std::abort();
+  }
+  const auto Covered = nearCount;
+  const auto NearDepth = depth.values;
+  depth.Clear();
+  nearCount = 0;
+  if (Draw(context, farPipeline, Vs(Fu), Ps(Fu), b, &depth) !=
+          DrawResult::Success ||
+      Draw(context, nearPipeline, Vs(Nu), Ps(Nu), b, &depth) !=
+          DrawResult::Success ||
+      nearCount != Covered || farCount != Covered || depth.values != NearDepth)
+  {
+    std::abort();
+  }
+  for (size_t i = 0; i < a.pixels.size(); ++i)
+  {
+    const auto A = a.pixels[i], B = b.pixels[i];
+    if (A.r != B.r || A.g != B.g || A.b != B.b)
+    {
+      std::abort();
+    }
+  }
+}
+
+/// @brief 近面をまたぐ三角形を、手動でクリップした四角形と比較する。
+void CheckNearClip()
+{
+  const Vec4 Clip[] = {{0, 0.75f, -2, 1},
+                       {-0.75f, -0.75f, 0, 1},
+                       {0.75f, -0.75f, 0, 1}};
+  const Uv Uvs[] = {{0, 1}, {0, 0}, {1, 0}};
+  const float Light[] = {0, 2, 4};
+  const float Extra[] = {2, 4, 6};
+  const uint32_t Id[] = {31, 42, 57};
+  const uint16_t Indices[] = {0, 1, 2};
+  const Stream Vary[] = {SoA("uv", Uvs), SoA("light", Light),
+                         SoA("extra", Extra), SoA("id", Id)};
+
+  const Vec4 RefClip[] = {{-0.375f, 0, -1, 1},
+                          {-0.75f, -0.75f, 0, 1},
+                          {0.75f, -0.75f, 0, 1},
+                          {0.375f, 0, -1, 1}};
+  const Uv RefUvs[] = {{0, 0.5f}, {0, 0}, {1, 0}, {0.5f, 0.5f}};
+  const float RefLight[] = {1, 2, 4, 2};
+  const float RefExtra[] = {3, 4, 6, 4};
+  const uint32_t RefId[] = {31, 31, 31, 31};
+  const uint16_t RefIndices[] = {0, 1, 2, 0, 2, 3};
+  const Stream RefVary[] = {SoA("uv", RefUvs), SoA("light", RefLight),
+                            SoA("extra", RefExtra), SoA("id", RefId)};
+
+  Framebuffer fb;
+  std::vector<MixedIn> a, b;
+  const CaptureUniform Au{&a}, Bu{&b};
+  const RasterJob Job{SoA("clipPosition", Clip), Vary, Indices, &Au, fb};
+  const RasterJob Ref{SoA("clipPosition", RefClip), RefVary, RefIndices, &Bu,
+                      fb};
+  RasterKernel<CaptureMain>(Job);
+  RasterKernel<CaptureMain>(Ref);
+  if (a.empty() || a.size() != b.size())
+  {
+    std::abort();
+  }
+  for (size_t i = 0; i < a.size(); ++i)
+  {
+    if (a[i].id != 31 || b[i].id != 31 ||
+        std::abs(a[i].uv.x - b[i].uv.x) > 0.0001f ||
+        std::abs(a[i].uv.y - b[i].uv.y) > 0.0001f ||
+        std::abs(a[i].light - b[i].light) > 0.0001f ||
+        std::abs(a[i].extra - b[i].extra) > 0.0001f)
+    {
+      std::abort();
+    }
+  }
+}
+
 /// @brief 実行入口。
 int main()
 {
   CheckVertexCache();
+  CheckDepthDraw();
+  CheckNearClip();
   // LESS、遠面クリア値、範囲外の深度を検証する。
   uint16_t depth = 0xffffu;
   if (!TestDepth(&depth, 0.5f) || TestDepth(&depth, 0.5f) ||

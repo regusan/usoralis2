@@ -260,6 +260,10 @@ int main()
       const auto End = time_us_64();
       printf("DEMO_STATS,frames=%u,fps=%.2f,material=%d,lod=%d\n", frameCount,
              frameCount * 1000000.0 / (End - reportAt + 1000000), shader, lod);
+      const auto Stats = bench::LastCacheStats();
+      printf("DEMO_CACHE,hits=%u,misses=%u\n",
+             static_cast<unsigned>(Stats.hits),
+             static_cast<unsigned>(Stats.misses));
       reportAt = End + 1000000;
       frameCount = 0;
     }
