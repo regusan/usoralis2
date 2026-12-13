@@ -27,8 +27,14 @@ class Display
 
   /// @brief RGB888から1行ずつ変換し、DMAで転送する。
   void Present(const Framebuffer& target);
+  /// @brief 変換済みのRGB565（上位バイト先頭）を1フレーム転送する。
+  void PresentPacked(std::span<const uint8_t> pixels, bool dma);
+  /// @brief RGB888を上位バイト先頭のRGB565に変換する。
+  static void Pack(std::span<const Color> source, std::span<uint8_t> dest);
 
  private:
+  void BeginFrame();
+  void EndFrame();
   void Command(uint8_t command, std::span<const uint8_t> data = {});
   DisplayConfig config;
   int channel;

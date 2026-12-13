@@ -90,7 +90,7 @@ void Display::Command(uint8_t command, std::span<const uint8_t> data)
   }
 }
 
-void Display::Present(const Framebuffer& target)
+void Display::BeginFrame()
 {
   auto window = [](uint16_t first, uint16_t last)
   {
@@ -108,6 +108,23 @@ void Display::Present(const Framebuffer& target)
   gpio_put(config.cs, false);
   busy_wait_us_32(1);
 
+}
+
+void Display::Pack(std::span<const Color> source, std::span<uint8_t> dest)
+{
+  for (size_t x = 0; x < source.size(); ++x)
+  {
+    const auto& color = source[x];
+    const uint16_t Packed =
+        ((color.r & 0xf8u) << 8) | ((color.g & 0xfcu) << 3) | (color.b >> 3);
+    dest[x * 2] = static_cast<uint8_t>(Packed >> 8);
+    dest[x * 2 + 1] = static_cast<uint8_t>(Packed);
+  }
+}
+
+void Display::Present(const Framebuffer& target)
+{
+  BeginFrame();
   auto dmaConfig = dma_channel_get_default_config(channel);
   channel_config_set_transfer_data_size(&dmaConfig, DMA_SIZE_8);
   channel_config_set_read_increment(&dmaConfig, true);
@@ -116,18 +133,43 @@ void Display::Present(const Framebuffer& target)
 
   for (int y = 0; y < Framebuffer::Height; ++y)
   {
-    for (int x = 0; x < Framebuffer::Width; ++x)
-    {
-      const auto& color = target.pixels[y * Framebuffer::Width + x];
-      const uint16_t Packed =
-          ((color.r & 0xf8u) << 8) | ((color.g & 0xfcu) << 3) | (color.b >> 3);
-      line[x * 2] = static_cast<uint8_t>(Packed >> 8);
-      line[x * 2 + 1] = static_cast<uint8_t>(Packed);
-    }
+    Pack(std::span{target.pixels}.subspan(y * Framebuffer::Width,
+                                          Framebuffer::Width),
+         line);
     dma_channel_configure(channel, &dmaConfig, &spi_get_hw(config.spi)->dr,
                           line.data(), line.size(), true);
     dma_channel_wait_for_finish_blocking(channel);
   }
+  EndFrame();
+}
+
+void Display::PresentPacked(std::span<const uint8_t> pixels, bool dma)
+{
+  if (pixels.size() != Framebuffer::Width * Framebuffer::Height * 2)
+  {
+    return;
+  }
+  BeginFrame();
+  if (dma)
+  {
+    auto dmaConfig = dma_channel_get_default_config(channel);
+    channel_config_set_transfer_data_size(&dmaConfig, DMA_SIZE_8);
+    channel_config_set_read_increment(&dmaConfig, true);
+    channel_config_set_write_increment(&dmaConfig, false);
+    channel_config_set_dreq(&dmaConfig, spi_get_dreq(config.spi, true));
+    dma_channel_configure(channel, &dmaConfig, &spi_get_hw(config.spi)->dr,
+                          pixels.data(), pixels.size(), true);
+    dma_channel_wait_for_finish_blocking(channel);
+  }
+  else
+  {
+    spi_write_blocking(config.spi, pixels.data(), pixels.size());
+  }
+  EndFrame();
+}
+
+void Display::EndFrame()
+{
   while (spi_is_busy(config.spi))
   {
     tight_loop_contents();

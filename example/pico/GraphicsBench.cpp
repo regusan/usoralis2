@@ -1,0 +1,369 @@
+#include "Benchmark.hpp"
+#include "Bunny.hpp"
+#include "BunnyScene.hpp"
+#include "Scene.hpp"
+
+#include <cmath>
+#include <memory>
+
+namespace usoralis::example::bench
+{
+namespace
+{
+
+struct Empty
+{
+};
+
+Color Unlit(const Empty&, const PixelUniform&)
+{
+  return {230, 160, 60};
+}
+
+struct TriOut
+{
+  Vec4 clipPosition;
+  float a;
+  Uv uv;
+  glm::vec4 b, c;
+};
+
+TriOut TriVertex(const VertexIn& in, const VertexUniform&)
+{
+  const float W = 1 + in.uv.y * 0.5f;
+  return {{in.position.x * W, in.position.y * W, 0, W},
+          in.uv.x, in.uv,
+          glm::vec4(in.uv.x, in.uv.y, 0.5f, 0.25f),
+          glm::vec4(in.uv.y, in.uv.x, 0.25f, 0.5f)};
+}
+
+struct FlatIn
+{
+  USORALIS_INTERPOLATION(Flat) float a;
+};
+struct LinearIn
+{
+  USORALIS_INTERPOLATION(NoPerspective) float a;
+};
+struct PerspectiveIn
+{
+  USORALIS_INTERPOLATION(Perspective) float a;
+};
+struct FourIn
+{
+  USORALIS_INTERPOLATION(Perspective) glm::vec4 b;
+};
+struct EightIn
+{
+  USORALIS_INTERPOLATION(Perspective) glm::vec4 b, c;
+};
+
+Color Gray(float x)
+{
+  const auto Level = static_cast<uint8_t>(std::clamp(x, 0.0f, 1.0f) * 255);
+  return {Level, Level, Level};
+}
+
+Color FlatColor(const FlatIn& in, const PixelUniform&)
+{
+  return Gray(in.a);
+}
+Color LinearColor(const LinearIn& in, const PixelUniform&)
+{
+  return Gray(in.a);
+}
+Color PerspectiveColor(const PerspectiveIn& in, const PixelUniform&)
+{
+  return Gray(in.a);
+}
+Color FourColor(const FourIn& in, const PixelUniform&)
+{
+  return Gray(glm::dot(in.b, glm::vec4(0.25f)));
+}
+Color EightColor(const EightIn& in, const PixelUniform&)
+{
+  return Gray(glm::dot(in.b + in.c, glm::vec4(0.125f)));
+}
+
+constexpr auto TriVs = MakeVertexShader<TriVertex>();
+constexpr auto UnlitPs = MakePixelShader<Unlit>();
+constexpr auto FlatPs = MakePixelShader<FlatColor>();
+constexpr auto LinearPs = MakePixelShader<LinearColor>();
+constexpr auto PerspectivePs = MakePixelShader<PerspectiveColor>();
+constexpr auto FourPs = MakePixelShader<FourColor>();
+constexpr auto EightPs = MakePixelShader<EightColor>();
+constexpr unsigned UniqueTriangles = 256;
+
+Vec2 ToNdc(float x, float y)
+{
+  return {2 * x / Framebuffer::Width - 1, 1 - 2 * y / Framebuffer::Height};
+}
+
+void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
+                  int parameter, unsigned count, float width, float height,
+                  int shape, int shader)
+{
+  // 大量三角形でもメモリが不足しないよう、256組を上限としてインデックスを再利用する。
+  Vec2 positions[UniqueTriangles * 3]{};
+  Uv uvs[UniqueTriangles * 3]{};
+  auto indices = std::make_unique<uint16_t[]>(count * 3);
+  const unsigned Unique = std::min(count, UniqueTriangles);
+  const unsigned Grid = static_cast<unsigned>(std::ceil(std::sqrt(Unique)));
+  uint64_t covered = 0;
+  for (unsigned i = 0; i < Unique; ++i)
+  {
+    float x = (i % Grid + 0.5f) * Framebuffer::Width / Grid;
+    float y = (i / Grid + 0.5f) * Framebuffer::Height / Grid;
+    if (shape == 1)
+    {
+      x = Framebuffer::Width * 0.5f;
+      y = Framebuffer::Height * 0.5f;
+    }
+    if (shape == 2)
+    {
+      x = 0;
+    }
+    std::array<Vec2, 3> screen{{{x - width / 2, y - height / 2},
+                               {x + width / 2, y - height / 2},
+                               {x - width / 2, y + height / 2}}};
+    if (shape == 3)
+    {
+      screen[2] = screen[1];
+    }
+    for (unsigned j = 0; j < 3; ++j)
+    {
+      positions[i * 3 + j] = ToNdc(screen[j].x, screen[j].y);
+    }
+    uvs[i * 3] = {0, 0};
+    uvs[i * 3 + 1] = {1, 0};
+    uvs[i * 3 + 2] = {0, 1};
+    detail::CoverageSetup setup{};
+    uint64_t pixels = 0;
+    if (detail::SetupCoverage(screen, setup))
+    {
+      detail::WalkScanline2(setup, [&](int, int left, int right)
+                            {
+                              pixels += right - left;
+                            });
+    }
+    covered += pixels * (count / Unique + (i < count % Unique));
+  }
+  for (unsigned i = 0; i < count * 3; ++i)
+  {
+    indices[i] = static_cast<uint16_t>(i % (Unique * 3));
+  }
+  Stream streams[] = {SoA("position", positions), SoA("uv", uvs)};
+  const Mesh mesh{streams, std::span(indices.get(), count * 3), Unique * 3};
+  const VertexUniform Vu{0, 2};
+  const PixelUniform Pu{1};
+  const BoundPixelShader shaders[] = {
+      UnlitPs(Pu), FlatPs(Pu), LinearPs(Pu), PerspectivePs(Pu),
+      PixelUv(Pu), FourPs(Pu), EightPs(Pu)};
+  auto draw = [&]
+  {
+    target.pixels.fill({10, 15, 24});
+    Draw(mesh, shader == 4 ? Vertex(Vu) : TriVs(Vu), shaders[shader], target);
+  };
+  printf("BENCH_GEOMETRY,%s,%d,%u,%u,%llu\n", name, parameter, count,
+         Unique * 3, static_cast<unsigned long long>(covered));
+  draw();
+  display.Present(target);
+  Measure(name, parameter, "triangles", count, draw);
+  Measure(name, parameter, "frames", 1, [&]
+          {
+            draw();
+            display.Present(target);
+          });
+}
+
+Color BunnyUnlit(const Empty&, const BunnyPixelUniform&)
+{
+  return {230, 213, 184};
+}
+
+Color BunnyPhong(const BunnyPixelIn& in, const BunnyPixelUniform& u)
+{
+  const auto N = glm::normalize(in.normal);
+  const auto H = glm::normalize(u.lightDirection + glm::vec3(0, 0, 1));
+  const float Diffuse = std::max(glm::dot(N, u.lightDirection), 0.0f);
+  const float Specular = std::pow(std::max(glm::dot(N, H), 0.0f), 16.0f);
+  return Gray(0.12f + 0.65f * Diffuse + 0.45f * Specular);
+}
+
+Color BunnyPbr(const BunnyPixelIn& in, const BunnyPixelUniform& u)
+{
+  const auto N = glm::normalize(in.normal);
+  const glm::vec3 V(0, 0, 1);
+  const auto H = glm::normalize(V + u.lightDirection);
+  const float Nl = std::max(glm::dot(N, u.lightDirection), 0.0f);
+  const float Nv = std::max(glm::dot(N, V), 0.001f);
+  const float Nh = std::max(glm::dot(N, H), 0.0f);
+  const float Vh = std::max(glm::dot(V, H), 0.0f);
+  constexpr float Alpha2 = 0.0625f;
+  const float Denom = Nh * Nh * (Alpha2 - 1) + 1;
+  const float D = Alpha2 / (3.14159265f * Denom * Denom);
+  const float G = Nl / (Nl * 0.875f + 0.125f) *
+                  Nv / (Nv * 0.875f + 0.125f);
+  const float F = 0.04f + 0.96f * std::pow(1 - Vh, 5.0f);
+  return Gray(0.04f + Nl * (0.6f / 3.14159265f +
+                            D * G * F / (4 * Nv * Nl + 0.001f)));
+}
+
+Color BunnyMatcap(const BunnyPixelIn& in, const BunnyPixelUniform&)
+{
+  // テクスチャを使わない手続き的なMatCap風の比較用シェーダー。
+  const auto N = glm::normalize(in.normal);
+  return {static_cast<uint8_t>(std::clamp(N.x * 0.5f + 0.5f, 0.0f, 1.0f) * 255),
+          static_cast<uint8_t>(std::clamp(N.y * 0.5f + 0.5f, 0.0f, 1.0f) * 255),
+          static_cast<uint8_t>(std::clamp(N.z * 0.5f + 0.5f, 0.0f, 1.0f) * 255)};
+}
+
+struct VertexLitOut
+{
+  Vec4 clipPosition;
+  float light;
+};
+struct VertexLitIn
+{
+  USORALIS_INTERPOLATION(Perspective) float light;
+};
+
+template <bool Phong>
+VertexLitOut BunnyVertexLit(const BunnyVertexIn& in,
+                            const BunnyVertexUniform& uniform)
+{
+  const auto Out = BunnyVertexMain(in, uniform);
+  const auto N = glm::normalize(Out.normal);
+  const auto L = glm::normalize(glm::vec3(-0.45f, 0.75f, 1.0f));
+  float light = 0.18f + 0.82f * std::max(glm::dot(N, L), 0.0f);
+  if constexpr (Phong)
+  {
+    const auto H = glm::normalize(L + glm::vec3(0, 0, 1));
+    light = 0.12f + 0.65f * std::max(glm::dot(N, L), 0.0f) +
+            0.45f * std::pow(std::max(glm::dot(N, H), 0.0f), 16.0f);
+  }
+  return {Out.clipPosition, light};
+}
+
+Color BunnyVertexColor(const VertexLitIn& in, const BunnyPixelUniform&)
+{
+  return Gray(in.light);
+}
+
+constexpr auto BunnyUnlitPs = MakePixelShader<BunnyUnlit>();
+constexpr auto BunnyPhongPs = MakePixelShader<BunnyPhong>();
+constexpr auto BunnyPbrPs = MakePixelShader<BunnyPbr>();
+constexpr auto BunnyMatcapPs = MakePixelShader<BunnyMatcap>();
+constexpr auto BunnyVertexLambertVs = MakeVertexShader<BunnyVertexLit<false>>();
+constexpr auto BunnyVertexPhongVs = MakeVertexShader<BunnyVertexLit<true>>();
+constexpr auto BunnyVertexPs = MakePixelShader<BunnyVertexColor>();
+
+template <size_t V, size_t I>
+void DrawBunny(Framebuffer& target, float angle, int shader,
+               const glm::vec3 (&positions)[V], const glm::vec3 (&normals)[V],
+               const uint16_t (&indices)[I])
+{
+  target.pixels.fill({24, 32, 44});
+  RenderBunnyScene(angle, positions, normals, indices,
+                   [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
+                   {
+                     const auto& vu = *static_cast<const BunnyVertexUniform*>(vs.uniform);
+                     const auto& pu = *static_cast<const BunnyPixelUniform*>(ps.uniform);
+                     switch (shader)
+                     {
+                       case 0: ps = BunnyUnlitPs(pu); break;
+                       case 1: vs = BunnyVertexLambertVs(vu); ps = BunnyVertexPs(pu); break;
+                       case 3: vs = BunnyVertexPhongVs(vu); ps = BunnyVertexPs(pu); break;
+                       case 4: ps = BunnyPhongPs(pu); break;
+                       case 5: ps = BunnyPbrPs(pu); break;
+                       case 6: ps = BunnyMatcapPs(pu); break;
+                       default: break;
+                     }
+                     Draw(mesh, vs, ps, target);
+                   });
+}
+
+template <size_t V, size_t I>
+void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
+               int parameter, bool rotate, int shader,
+               const glm::vec3 (&positions)[V], const glm::vec3 (&normals)[V],
+               const uint16_t (&indices)[I])
+{
+  float angle = 0;
+  auto draw = [&]
+  {
+    DrawBunny(target, angle, shader, positions, normals, indices);
+    if (rotate)
+    {
+      angle += 5;
+      if (angle >= 360)
+      {
+        angle -= 360;
+      }
+    }
+  };
+  draw();
+  display.Present(target);
+  Measure(name, parameter, "triangles", I / 3, draw);
+  angle = 0;
+  Measure(name, parameter, "frames", 1, [&]
+          {
+            draw();
+            display.Present(target);
+          });
+}
+
+}  // namespace
+
+void RunGraphics(pico::Display& display, Framebuffer& target)
+{
+  for (int size : {4, 8, 16, 32, 64, 128, 240})
+  {
+    TriangleCase(display, target, "triangle_size", size, 1, size, size, 0, 0);
+  }
+  for (int count : {1, 16, 64, 256, 1024, 4096})
+  {
+    TriangleCase(display, target, "triangle_count", count, count, 8, 8, 0, 0);
+  }
+  for (int count : {1, 4, 16, 64, 256})
+  {
+    const float Side = 128 / std::sqrt(static_cast<float>(count));
+    TriangleCase(display, target, "constant_area", count, count, Side, Side, 0, 0);
+  }
+  for (int count : {1, 2, 4, 8, 16})
+  {
+    TriangleCase(display, target, "overdraw", count, count, 120, 120, 1, 0);
+  }
+  TriangleCase(display, target, "raster_stress", 0, 64, 64, 1, 0, 0);
+  TriangleCase(display, target, "raster_stress", 1, 64, 1, 64, 0, 0);
+  TriangleCase(display, target, "raster_stress", 2, 64, 32, 32, 2, 0);
+  TriangleCase(display, target, "raster_stress", 3, 64, 32, 32, 3, 0);
+  for (int shader = 0; shader < 7; ++shader)
+  {
+    TriangleCase(display, target, "interpolation", shader, 16, 40, 40, 0, shader);
+  }
+  BunnyCase(display, target, "bunny_fixed", 2, false, 2,
+            bunny::lod2::Positions, bunny::lod2::Normals, bunny::lod2::Indices);
+  BunnyCase(display, target, "bunny_fixed", 3, false, 2,
+            bunny::lod3::Positions, bunny::lod3::Normals, bunny::lod3::Indices);
+  BunnyCase(display, target, "bunny_fixed", 4, false, 2,
+            bunny::lod4::Positions, bunny::lod4::Normals, bunny::lod4::Indices);
+  BunnyCase(display, target, "bunny_fixed", 5, false, 2,
+            bunny::lod5::Positions, bunny::lod5::Normals, bunny::lod5::Indices);
+  for (int shader = 0; shader < 7; ++shader)
+  {
+    BunnyCase(display, target, "bunny_shader", shader, false, shader,
+              bunny::lod3::Positions, bunny::lod3::Normals, bunny::lod3::Indices);
+    BunnyCase(display, target, "bunny_rotation", shader, true, shader,
+              bunny::lod3::Positions, bunny::lod3::Normals, bunny::lod3::Indices);
+  }
+}
+
+void RotateDemo(pico::Display& display, Framebuffer& target, float angle)
+{
+  DrawBunny(target, angle, 2, bunny::lod3::Positions, bunny::lod3::Normals,
+            bunny::lod3::Indices);
+  display.Present(target);
+}
+
+}  // namespace usoralis::example::bench

@@ -1,9 +1,7 @@
+#include "Benchmark.hpp"
 #include "Board.hpp"
-#include "Scene.hpp"
 
-#include <pico/stdlib.h>
-
-#include <cstdio>
+#include <hardware/clocks.h>
 
 using namespace usoralis;
 using namespace usoralis::example;
@@ -11,25 +9,36 @@ using namespace usoralis::example;
 int main()
 {
   stdio_init_all();
+  // USB未接続でも単独で実行する。完了後は集計結果を再送する。
+  const auto Deadline = time_us_64() + 5000000;
+  while (!stdio_usb_connected() && time_us_64() < Deadline)
+  {
+    sleep_ms(20);
+  }
   pico::Display display(BoardDisplayConfig());
   static Framebuffer target;
-  const Vec2 Positions[] = {{-0.85f, -0.8f}, {0.85f, -0.8f}, {0, 0.85f}};
-  const Uv Uvs[] = {{0, 0}, {1, 0}, {0.5f, 1}};
-  const uint16_t Indices[] = {0, 1, 2};
-  const Stream Streams[] = {SoA("position", Positions), SoA("uv", Uvs)};
-  const Mesh Triangle{Streams, Indices, 3};
-  const VertexUniform VsUniform{0, 2};
-  const PixelUniform PsUniform{1};
+  printf("BENCH_INFO,sys_hz=%lu,spi_hz=%u,width=%d,height=%d,cores=1\n",
+         static_cast<unsigned long>(clock_get_hz(clk_sys)),
+         spi_get_baudrate(BoardDisplayConfig().spi), Framebuffer::Width,
+         Framebuffer::Height);
+  bench::RunCpuMemory();
+  bench::RunDisplay(display, target);
+  bench::RunGraphics(display, target);
+  bench::PrintResults();
+  auto nextReport = time_us_64() + 10000000;
+  float angle = 0;
   while (true)
   {
-    target.pixels.fill({0, 0, 0});
-    const auto Start = time_us_64();
-    Draw(Triangle, Vertex(VsUniform), PixelUv(PsUniform), target);
-    const auto RenderEnd = time_us_64();
-    display.Present(target);
-    printf("draw_us=%llu present_us=%llu\n",
-           static_cast<unsigned long long>(RenderEnd - Start),
-           static_cast<unsigned long long>(time_us_64() - RenderEnd));
-    sleep_ms(1000);
+    bench::RotateDemo(display, target, angle);
+    angle += 5;
+    if (angle >= 360)
+    {
+      angle -= 360;
+    }
+    if (stdio_usb_connected() && time_us_64() >= nextReport)
+    {
+      bench::PrintResults();
+      nextReport = time_us_64() + 10000000;
+    }
   }
 }
