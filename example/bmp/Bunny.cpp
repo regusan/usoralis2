@@ -1,5 +1,5 @@
-#include "BmpWriter.hpp"
 #include "assets/Bunny.hpp"
+#include "BmpWriter.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <usoralis/Renderer.hpp>
@@ -48,11 +48,10 @@ struct BunnyPixelUniform
 
 /// @brief 頂点をクリップ座標へ変換する。
 BunnyVertexOut BunnyVertexMain(const BunnyVertexIn& in,
-                              const BunnyVertexUniform& uniform)
+                               const BunnyVertexUniform& uniform)
 {
   const auto Clip = uniform.mvp * glm::vec4(in.position, 1.0f);
-  return {{Clip.x, Clip.y, Clip.z, Clip.w},
-          uniform.normalMatrix * in.normal};
+  return {{Clip.x, Clip.y, Clip.z, Clip.w}, uniform.normalMatrix * in.normal};
 }
 
 /// @brief 補間法線を正規化し、Lambert反射を求める。
@@ -89,7 +88,8 @@ std::vector<uint16_t> SortTriangles(const glm::mat4& modelView)
                         depths[bunny::Indices[i * 3 + 1]] +
                         depths[bunny::Indices[i * 3 + 2]];
   }
-  std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b)
+  std::stable_sort(order.begin(), order.end(),
+                   [&](size_t a, size_t b)
                    {
                      return triangleDepths[a] < triangleDepths[b];
                    });
@@ -112,16 +112,16 @@ bool RenderBunny(float angle, const char* path)
   const glm::vec3 Center(-0.0168404f, 0.1101542f, -0.00153695f);
   const auto Rotation = glm::rotate(glm::mat4(1.0f), glm::radians(angle),
                                     glm::vec3(0.0f, 1.0f, 0.0f));
-  const auto Model =
-      Rotation * glm::scale(glm::mat4(1.0f), glm::vec3(2.0f / 0.155699f)) *
-      glm::translate(glm::mat4(1.0f), -Center);
-  const auto View = glm::lookAt(glm::vec3(0.0f, 0.18f, 3.6f),
-                                glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-  const auto Projection = glm::perspective(
-      glm::radians(40.0f),
-      static_cast<float>(Framebuffer::Width) /
-          static_cast<float>(Framebuffer::Height),
-      0.1f, 10.0f);
+  const auto Model = Rotation *
+                     glm::scale(glm::mat4(1.0f), glm::vec3(2.0f / 0.155699f)) *
+                     glm::translate(glm::mat4(1.0f), -Center);
+  const auto View = glm::lookAt(glm::vec3(0.0f, 0.18f, 3.6f), glm::vec3(0.0f),
+                                glm::vec3(0.0f, 1.0f, 0.0f));
+  const auto Projection =
+      glm::perspective(glm::radians(40.0f),
+                       static_cast<float>(Framebuffer::Width) /
+                           static_cast<float>(Framebuffer::Height),
+                       0.1f, 10.0f);
   const auto ModelView = View * Model;
   const auto NormalMatrix = glm::mat3(View * Rotation);
   const BunnyVertexUniform VertexUniform{Projection * ModelView, NormalMatrix};
@@ -164,12 +164,12 @@ bool RenderBunny(float angle, const char* path)
     return false;
   }
 
-  std::cout << "Bunny: vertices=" << bunny::VertexCount
-            << " triangles=" << bunny::TriangleCount << " covered=" << covered
-            << " draw_us="
-            << std::chrono::duration_cast<std::chrono::microseconds>(Elapsed)
-                   .count()
-            << " " << path << '\n';
+  std::cout
+      << "Bunny: vertices=" << bunny::VertexCount
+      << " triangles=" << bunny::TriangleCount << " covered=" << covered
+      << " draw_us="
+      << std::chrono::duration_cast<std::chrono::microseconds>(Elapsed).count()
+      << " " << path << '\n';
   return true;
 }
 
