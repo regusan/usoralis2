@@ -66,6 +66,8 @@ struct VertexJob
   size_t count;
   // 実体はユーザーのUniform。カーネル内で元の型に戻す。
   const void* uniform;
+  size_t first = 0;
+  size_t outputFirst = 0;
 };
 
 // ラスタカーネルに渡す共通の実行情報。

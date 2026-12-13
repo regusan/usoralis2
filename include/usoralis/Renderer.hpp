@@ -152,14 +152,43 @@ constexpr auto MakeVertexShader();
 template <auto Main>
 constexpr auto MakePixelShader();
 
-/// @brief メッシュとシェーダーを動的にリンクして描画する。
+/// @brief 描画の結果。実行時に例外を生成しない。
+enum class DrawResult : uint8_t
+{
+  Success,
+  InvalidMesh,
+  InvalidAttribute,
+  InsufficientWorkspace
+};
+
+/// @brief 直近のDrawの頂点キャッシュ統計。
+struct VertexCacheStats
+{
+  size_t hits = 0;
+  size_t misses = 0;
+};
+
+/// @brief ユーザー提供領域を使う非所有の描画コンテキスト。
+struct RenderContext
+{
+  std::span<std::byte> workspace;
+  VertexCacheStats cacheStats{};
+  size_t peakBytes = 0;
+};
+
+/// @brief 固定容量の頂点キャッシュを使って三角形ごとに描画する。
+DrawResult Draw(RenderContext& context, const Mesh& mesh, BoundVertexShader vs,
+                BoundPixelShader ps, Framebuffer& target,
+                DepthBuffer* depth = nullptr);
+
+/// @brief 互換用の固定作業領域を使って描画する。並列実行不可。
 /// @param mesh 描画対象のメッシュ。
 /// @param vs Uniformを束縛済みの頂点シェーダー。
 /// @param ps Uniformを束縛済みのピクセルシェーダー。
 /// @param target 描画先。
 /// @param depth 深度バッファ。nullptrなら深度テストを無効にする。
-/// @throws std::runtime_error 属性やインデックスが不正な場合。
-void Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
+/// @return 描画の結果。
+DrawResult Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
           Framebuffer& target, DepthBuffer* depth = nullptr);
 
 }  // namespace usoralis

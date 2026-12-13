@@ -183,7 +183,7 @@ int main()
     }
     if (SelectDown && !oldSelect)
     {
-      lod = lod == 5 ? 2 : lod + 1;
+      lod = lod == 5 ? 0 : lod + 1;
     }
     oldStart = StartDown;
     oldSelect = SelectDown;
@@ -229,7 +229,7 @@ int main()
       }
       else if (std::sscanf(command, "LOD %d", &value) == 1)
       {
-        lod = std::clamp(value, 2, 5);
+        lod = std::clamp(value, 0, 5);
       }
       else if (std::sscanf(command, "VIEW %f %f", &a, &b) == 2)
       {

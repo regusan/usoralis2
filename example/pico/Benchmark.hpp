@@ -38,6 +38,7 @@ inline bool fullMode = false;
 inline uint64_t benchmarkDeadline = 0;
 inline unsigned skippedCases = 0;
 inline Framebuffer secondaryTarget;
+inline DepthBuffer depthBuffer;
 inline bool stopRequested = false;
 bool PollBenchmarkCommands();
 

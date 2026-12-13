@@ -13,6 +13,8 @@ namespace usoralis::example
 bool RenderBunny(float angle, const char* path)
 {
   Framebuffer target;
+  DepthBuffer depth;
+  depth.Clear();
   target.pixels.fill({24, 32, 44});
   std::chrono::steady_clock::duration elapsed{};
   RenderBunnyScene(
@@ -20,7 +22,7 @@ bool RenderBunny(float angle, const char* path)
       [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
       {
         const auto Start = std::chrono::steady_clock::now();
-        Draw(mesh, vs, ps, target);
+        Draw(mesh, vs, ps, target, &depth);
         elapsed = std::chrono::steady_clock::now() - Start;
       });
   std::vector<Rgb8> pixels;

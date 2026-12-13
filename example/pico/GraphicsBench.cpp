@@ -296,6 +296,7 @@ void DrawBunny(Framebuffer& target, float angle, int shader,
                float distance = 3.6f, float offsetX = 0)
 {
   target.pixels.fill({24, 32, 44});
+  depthBuffer.Clear();
   RenderBunnyScene(
       angle, positions, normals, indices,
       [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
@@ -327,7 +328,7 @@ void DrawBunny(Framebuffer& target, float angle, int shader,
           default:
             break;
         }
-        Draw(mesh, vs, ps, target);
+        Draw(mesh, vs, ps, target, &depthBuffer);
       },
       pitch, distance, offsetX);
 }
@@ -414,6 +415,10 @@ void RunGraphics(pico::Display& display, Framebuffer& target)
     TriangleCase(display, target, "interpolation", shader, 16, 40, 40, 0,
                  shader);
   }
+  BunnyCase(display, target, "bunny_fixed", 0, false, 2, bunny::Positions,
+            bunny::Normals, bunny::Indices);
+  BunnyCase(display, target, "bunny_fixed", 1, false, 2, bunny::lod1::Positions,
+            bunny::lod1::Normals, bunny::lod1::Indices);
   BunnyCase(display, target, "bunny_fixed", 2, false, 2, bunny::lod2::Positions,
             bunny::lod2::Normals, bunny::lod2::Indices);
   BunnyCase(display, target, "bunny_fixed", 3, false, 2, bunny::lod3::Positions,
@@ -438,6 +443,15 @@ void DrawDemo(Framebuffer& target, float yaw, float pitch, float distance,
 {
   switch (lod)
   {
+    case 0:
+      DrawBunny(target, yaw, shader, bunny::Positions, bunny::Normals,
+                bunny::Indices, pitch, distance, offsetX);
+      break;
+    case 1:
+      DrawBunny(target, yaw, shader, bunny::lod1::Positions,
+                bunny::lod1::Normals, bunny::lod1::Indices, pitch, distance,
+                offsetX);
+      break;
     case 2:
       DrawBunny(target, yaw, shader, bunny::lod2::Positions,
                 bunny::lod2::Normals, bunny::lod2::Indices, pitch, distance,

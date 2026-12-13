@@ -4,8 +4,6 @@
 #include <usoralis/Renderer.hpp>
 
 #include <algorithm>
-#include <numeric>
-#include <vector>
 
 namespace usoralis::example
 {
@@ -68,44 +66,6 @@ inline Color BunnyPixelMain(const BunnyPixelIn& in,
           static_cast<uint8_t>(184.0f * Light)};
 }
 
-/// @brief 深度テスト実装前の比較用に、三角形を視点空間の平均深度順に並べる。
-template <size_t V, size_t I>
-std::vector<uint16_t> SortTriangles(const glm::mat4& modelView,
-                                    const glm::vec3 (&positions)[V],
-                                    const uint16_t (&indices)[I])
-{
-  std::vector<float> depths(V);
-  for (size_t i = 0; i < depths.size(); ++i)
-  {
-    depths[i] = (modelView * glm::vec4(positions[i], 1.0f)).z;
-  }
-
-  std::vector<float> triangleDepths((I / 3));
-  std::vector<size_t> order((I / 3));
-  std::iota(order.begin(), order.end(), size_t{0});
-  for (size_t i = 0; i < order.size(); ++i)
-  {
-    triangleDepths[i] = depths[indices[i * 3]] + depths[indices[i * 3 + 1]] +
-                        depths[indices[i * 3 + 2]];
-  }
-  std::stable_sort(order.begin(), order.end(),
-                   [&](size_t a, size_t b)
-                   {
-                     return triangleDepths[a] < triangleDepths[b];
-                   });
-
-  std::vector<uint16_t> sorted;
-  sorted.reserve((I / 3) * 3);
-  for (auto triangle : order)
-  {
-    for (size_t i = 0; i < 3; ++i)
-    {
-      sorted.push_back(indices[triangle * 3 + i]);
-    }
-  }
-  return sorted;
-}
-
 /// @brief Bunnyの準備と描画を共通化する。
 template <size_t V, size_t I, typename Render>
 void RenderBunnyScene(float angle, const glm::vec3 (&positions)[V],
@@ -135,9 +95,8 @@ void RenderBunnyScene(float angle, const glm::vec3 (&positions)[V],
   const BunnyPixelUniform PixelUniform{
       glm::normalize(glm::vec3(-0.45f, 0.75f, 1.0f))};
 
-  const auto Indices = SortTriangles(ModelView, positions, indices);
   Stream streams[] = {SoA("position", positions), SoA("normal", normals)};
-  const Mesh BunnyMesh{streams, Indices, V};
+  const Mesh BunnyMesh{streams, indices, V};
   constexpr auto Vertex = MakeVertexShader<BunnyVertexMain>();
   constexpr auto Pixel = MakePixelShader<BunnyPixelMain>();
 
