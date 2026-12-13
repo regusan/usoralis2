@@ -20,14 +20,18 @@ struct Result
   uint64_t elapsedUs;
   uint64_t iterations;
   uint64_t work;
+  uint64_t pixels;
+  uint64_t vertices;
 };
 
 inline std::vector<Result> results;
+inline uint32_t systemHz;
+inline uint32_t spiHz;
 
 // workは1回の呼び出し当たりの演算数、バイト数、またはフレーム数。
 template <class F>
 void Measure(const char* name, int parameter, const char* unit, uint64_t work,
-             F run)
+             F run, uint64_t pixels = 0, uint64_t vertices = 0)
 {
   printf("BENCH_CASE,%s,%d\n", name, parameter);
   stdio_flush();
@@ -46,20 +50,25 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
       ++iterations;
     } while (time_us_64() - Start < 2000000);
     const auto Elapsed = time_us_64() - Start;
-    results.push_back({name, parameter, unit, repeat, Elapsed, iterations, work});
+    results.push_back({name, parameter, unit, repeat, Elapsed, iterations, work, pixels, vertices});
   }
 }
 
 inline void PrintResults()
 {
+  printf("BENCH_INFO,sys_hz=%lu,spi_hz=%lu,width=%d,height=%d,cores=1\n",
+         static_cast<unsigned long>(systemHz), static_cast<unsigned long>(spiHz),
+         Framebuffer::Width, Framebuffer::Height);
   puts("BENCH_BEGIN,1");
-  puts("name,parameter,unit,repeat,elapsed_us,iterations,work_per_iteration");
+  puts("name,parameter,unit,repeat,elapsed_us,iterations,work_per_iteration,pixels_per_iteration,vertices_per_iteration");
   for (const auto& r : results)
   {
-    printf("%s,%d,%s,%d,%llu,%llu,%llu\n", r.name, r.parameter, r.unit,
+    printf("%s,%d,%s,%d,%llu,%llu,%llu,%llu,%llu\n", r.name, r.parameter, r.unit,
            r.repeat, static_cast<unsigned long long>(r.elapsedUs),
            static_cast<unsigned long long>(r.iterations),
-           static_cast<unsigned long long>(r.work));
+           static_cast<unsigned long long>(r.work),
+           static_cast<unsigned long long>(r.pixels),
+           static_cast<unsigned long long>(r.vertices));
   }
   puts("BENCH_END");
   stdio_flush();

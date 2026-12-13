@@ -9,6 +9,7 @@ $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
 $rows = New-Object 'System.Collections.Generic.List[string]'
 $collecting = $false
 $done = $false
+$info = ""
 $serial = $null
 $logPath = Join-Path $Output "serial.log"
 
@@ -35,6 +36,7 @@ try {
         catch [System.TimeoutException] { continue }
         catch { $serial.Dispose(); $serial = $null; continue }
         Add-Content -Path $logPath -Value $line -Encoding UTF8
+        if ($line -like 'BENCH_INFO,*') { $info = $line }
         if ($line -like 'BENCH_CASE,*') { Write-Host $line }
         if ($line -eq 'BENCH_BEGIN,1') {
             $rows.Clear()
@@ -56,6 +58,7 @@ if (-not $done -or $rows.Count -lt 2) {
 $csvPath = Join-Path $Output "raw.csv"
 $rows | Set-Content -Path $csvPath -Encoding UTF8
 $data = Import-Csv $csvPath
+$info | Set-Content (Join-Path $Output "system.txt") -Encoding UTF8
 $summary = $data | Group-Object name, parameter, unit | ForEach-Object {
     $g = $_.Group
     if ($g.Count -ne 3) { throw "計測回数不一致: $($_.Name)" }
@@ -72,7 +75,9 @@ $summary = $data | Group-Object name, parameter, unit | ForEach-Object {
         median = $rates[1]
         maximum = $rates[2]
         stddev = [Math]::Sqrt($variance)
-        median_frame_us = (@($g | ForEach-Object { [double]$_.elapsed_us / [double]$_.iterations } | Sort-Object))[1]
+        median_pixels_per_second = if ([double]$g[0].pixels_per_iteration -gt 0) { (@($g | ForEach-Object { [double]$_.iterations * [double]$_.pixels_per_iteration * 1000000 / [double]$_.elapsed_us } | Sort-Object))[1] } else { $null }
+        median_vertices_per_second = if ([double]$g[0].vertices_per_iteration -gt 0) { (@($g | ForEach-Object { [double]$_.iterations * [double]$_.vertices_per_iteration * 1000000 / [double]$_.elapsed_us } | Sort-Object))[1] } else { $null }
+        median_iteration_us = (@($g | ForEach-Object { [double]$_.elapsed_us / [double]$_.iterations } | Sort-Object))[1]
     }
 }
 $summary | Export-Csv (Join-Path $Output "summary.csv") -NoTypeInformation -Encoding UTF8

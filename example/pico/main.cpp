@@ -17,10 +17,9 @@ int main()
   }
   pico::Display display(BoardDisplayConfig());
   static Framebuffer target;
-  printf("BENCH_INFO,sys_hz=%lu,spi_hz=%u,width=%d,height=%d,cores=1\n",
-         static_cast<unsigned long>(clock_get_hz(clk_sys)),
-         spi_get_baudrate(BoardDisplayConfig().spi), Framebuffer::Width,
-         Framebuffer::Height);
+  bench::systemHz = clock_get_hz(clk_sys);
+  bench::spiHz = spi_get_baudrate(BoardDisplayConfig().spi);
+  bench::results.reserve(512);
   bench::RunCpuMemory();
   bench::RunDisplay(display, target);
   bench::RunGraphics(display, target);

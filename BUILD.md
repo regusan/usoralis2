@@ -94,3 +94,14 @@ RGB888のフレームバッファは静的に確保し、RGB565に1行ずつ変�
 Bunnyは実機のメモリに収まるLODを使用する。深度テスト未実装のため平均深度順の近似描画。
 電源投入後にCPU・メモリ・LCD・描画の全ケースを自動実行する。各ケースは1秒のウォームアップと2秒以上の計測を3回行う。USB未接続でも開始し、完了後は回転デモを表示しながらCSVを再送する。
 Windowsでは `powershell -ExecutionPolicy Bypass -File tools/benchmark/Collect.ps1` でUSBシリアルの結果を集計できる。
+
+### ベンチマークの条件
+
+- `fp_*` の parameter は0が依存チェーン、1が独立4チェーン。FMAは2 FLOPとして数える。
+- `flash_*` の parameter は作業セットのバイト数。ランダム読み出しは独立アドレスのアクセスレートであり、ポインタ追跡レイテンシではない。
+- `triangle_count` は256組を超える三角形でインデックスを再利用する。CSVに実頂点数と事前計算したカバレッジ画素数も収録する。
+- `interpolation` は0=なし、1=Flat、2=NoPerspective、3=Perspective 1成分、4=UV 2成分、5=4成分、6=8成分。
+- `bunny_shader` と `bunny_rotation` は0=Unlit、1=頂点Lambert、2=ピクセルLambert、3=頂点Phong、4=ピクセルPhong、5=簡易GGX PBR、6=法線色（手続きMatCap風）。LOD3を使用する。
+- `bunny_fixed` はLOD2〜5。LOD0・1は現在の中間バッファとソート用メモリの制約から除外する。
+- 描画のみの行（triangles/s）にはクリア・頂点処理・ソート等を含む。frames/sはLCD転送込み。Bunnyのシェーディング画素数は未計測。
+- 実機の実行時間はケース数と描画負荷による。結果はUSBで再送されるため、接続時刻が遅れても集計可能。

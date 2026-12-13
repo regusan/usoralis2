@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <type_traits>
 
 namespace usoralis::example::bench
 {
@@ -21,7 +22,14 @@ volatile float floatSink;
 template <class T>
 inline void Keep(T& value)
 {
-  asm volatile("" : "+g"(value) : : "memory");
+  if constexpr (std::is_same_v<T, float>)
+  {
+    asm volatile("" : "+t"(value));
+  }
+  else
+  {
+    asm volatile("" : "+r"(value));
+  }
 }
 
 // 命令数が既知のNOP列。ループ制御命令はMIPSの分子に含めない。
@@ -151,7 +159,11 @@ void RunCpuMemory()
             });
     Measure("fp_fma", independent, "flops", Count * 2, [=]
             {
-              Floating([](float x) { return std::fma(x, 0.9999f, 0.001f); },
+              Floating([](float x) { float a = 0.001f;
+                                const float M = 0.9999f;
+                                asm volatile("vfma.f32 %0, %1, %2"
+                                             : "+t"(a) : "t"(x), "t"(M));
+                                return a; },
                        independent);
             });
     Measure("fp_div", independent, "ops", Count, [=]

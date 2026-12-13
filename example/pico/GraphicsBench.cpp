@@ -104,8 +104,8 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
                   int shape, int shader)
 {
   // 大量三角形でもメモリが不足しないよう、256組を上限としてインデックスを再利用する。
-  Vec2 positions[UniqueTriangles * 3]{};
-  Uv uvs[UniqueTriangles * 3]{};
+  static Vec2 positions[UniqueTriangles * 3];
+  static Uv uvs[UniqueTriangles * 3];
   auto indices = std::make_unique<uint16_t[]>(count * 3);
   const unsigned Unique = std::min(count, UniqueTriangles);
   const unsigned Grid = static_cast<unsigned>(std::ceil(std::sqrt(Unique)));
@@ -168,12 +168,12 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
          Unique * 3, static_cast<unsigned long long>(covered));
   draw();
   display.Present(target);
-  Measure(name, parameter, "triangles", count, draw);
+  Measure(name, parameter, "triangles", count, draw, covered, Unique * 3);
   Measure(name, parameter, "frames", 1, [&]
           {
             draw();
             display.Present(target);
-          });
+          }, covered, Unique * 3);
 }
 
 Color BunnyUnlit(const Empty&, const BunnyPixelUniform&)
@@ -304,13 +304,13 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
   };
   draw();
   display.Present(target);
-  Measure(name, parameter, "triangles", I / 3, draw);
+  Measure(name, parameter, "triangles", I / 3, draw, 0, V);
   angle = 0;
   Measure(name, parameter, "frames", 1, [&]
           {
             draw();
             display.Present(target);
-          });
+          }, 0, V);
 }
 
 }  // namespace
