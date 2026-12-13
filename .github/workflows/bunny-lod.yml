@@ -1,0 +1,65 @@
+name: Bunny LOD scalar experiment
+on:
+  push:
+    branches: ['feat/experiment-bunny-lod']
+permissions:
+  contents: write
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    container: gcc:16.2.0-trixie
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Consolidate generated asset files
+        shell: bash
+        run: |
+          cd example/bmp/assets
+          awk '/^#include "bunny\// { p=$0; sub(/^#include "/,"",p); sub(/"$/,"",p); while ((getline line < p)>0) if (line !~ /^\/\//) print line; close(p); next } {print}' Bunny.hpp > Bunny.tmp
+          for i in 1 2 3 4 5; do
+            printf '\n' >> Bunny.tmp
+            sed -n '/^namespace usoralis::example::bunny::lod/,$p' "BunnyLod${i}.hpp" >> Bunny.tmp
+          done
+          mv Bunny.tmp Bunny.hpp
+          rm -r bunny
+          rm BunnyLod{1,2,3,4,5}.hpp
+          wc -c Bunny.hpp
+      - name: Build scalar benchmark
+        shell: bash
+        run: |
+          g++ --version
+          lscpu
+          mkdir -p build/lighting
+          g++ -std=c++26 -freflection -O3 -DNDEBUG -DGLM_FORCE_PURE -fno-tree-vectorize -fno-tree-slp-vectorize -ffp-contract=off -march=x86-64 -mno-avx -Iinclude -Ithird_party/glm experiments/BunnyLodLighting.cpp src/Renderer.cpp -o build/lighting/lighting
+          objdump -d -C -M intel build/lighting/lighting > build/lighting/lighting.asm
+          echo "Packed arithmetic count:"
+          grep -Ec '\b(v?(add|sub|mul|div|min|max|sqrt|rsqrt|rcp|hadd|hsub|dpp)(ps|pd))\b' build/lighting/lighting.asm || true
+      - name: Benchmark all six LODs
+        working-directory: build/lighting
+        shell: bash
+        run: |
+          set -o pipefail
+          ./lighting | tee results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bunny-lod-results
+          path: |
+            build/lighting/*.bmp
+            build/lighting/results.txt
+            build/lighting/lighting.asm
+            example/bmp/assets/Bunny.hpp
+      - name: Publish generated assets only
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          export GIT_INDEX_FILE=/tmp/bunny-asset-index
+          git read-tree 77a9725dbd89c433e4749b32bd801393b4759f3c
+          git add -A example/bmp/assets
+          tree=$(git write-tree)
+          commit=$(printf '[変更] Bunnyを単一ヘッダーに統合し5段階のLODを追加\n' | git commit-tree "$tree" -p 77a9725dbd89c433e4749b32bd801393b4759f3c)
+          git diff-tree --no-commit-id --name-status -r "$commit"
+          git push origin "$commit:refs/heads/feat/bunny-lod-assets"
+          echo "ASSET_COMMIT $commit"
