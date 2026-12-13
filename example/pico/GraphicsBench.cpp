@@ -412,7 +412,8 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
       0, V, 1, rotate ? 36 : 30, nullptr, Cycle);
   const auto Stats = LastCacheStats();
   printf("BENCH_CACHE,%s,%d,%u,%u\n", name, parameter,
-         static_cast<unsigned>(Stats.hits), static_cast<unsigned>(Stats.misses));
+         static_cast<unsigned>(Stats.hits),
+         static_cast<unsigned>(Stats.misses));
   frame = 0;
   Measure(
       name, parameter, "frames", 1,

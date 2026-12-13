@@ -139,9 +139,8 @@ void CheckDepthDraw()
   const Vec4 Near[] = {{-0.75f, -0.75f, -0.5f, 1},
                        {0.75f, -0.75f, -0.5f, 1},
                        {0, 0.75f, -0.5f, 1}};
-  const Vec4 Far[] = {{-0.75f, -0.75f, 0.5f, 1},
-                      {0.75f, -0.75f, 0.5f, 1},
-                      {0, 0.75f, 0.5f, 1}};
+  const Vec4 Far[] = {
+      {-0.75f, -0.75f, 0.5f, 1}, {0.75f, -0.75f, 0.5f, 1}, {0, 0.75f, 0.5f, 1}};
   const Stream NearStreams[] = {SoA("clipPosition", Near)};
   const Stream FarStreams[] = {SoA("clipPosition", Far)};
   const uint16_t Indices[] = {0, 1, 2};
@@ -198,9 +197,8 @@ void CheckDepthDraw()
 /// @brief 近面をまたぐ三角形を、手動でクリップした四角形と比較する。
 void CheckNearClip()
 {
-  const Vec4 Clip[] = {{0, 0.75f, -2, 1},
-                       {-0.75f, -0.75f, 0, 1},
-                       {0.75f, -0.75f, 0, 1}};
+  const Vec4 Clip[] = {
+      {0, 0.75f, -2, 1}, {-0.75f, -0.75f, 0, 1}, {0.75f, -0.75f, 0, 1}};
   const Uv Uvs[] = {{0, 1}, {0, 0}, {1, 0}};
   const float Light[] = {0, 2, 4};
   const float Extra[] = {2, 4, 6};

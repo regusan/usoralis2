@@ -194,7 +194,7 @@ class Pipeline
   friend DrawResult PreparePipeline(Pipeline&, const Mesh&, BoundVertexShader,
                                     BoundPixelShader);
   friend DrawResult Draw(RenderContext&, const Pipeline&, BoundVertexShader,
-                          BoundPixelShader, Framebuffer&, DepthBuffer*);
+                         BoundPixelShader, Framebuffer&, DepthBuffer*);
 
   std::span<const uint16_t> indices_;
   detail::VertexDesc vertex_{};

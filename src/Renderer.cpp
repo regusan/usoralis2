@@ -187,9 +187,9 @@ DrawResult Draw(RenderContext& context, const Pipeline& pipeline,
   std::array<uint32_t, CacheSize> tags;
   tags.fill(0xffffffffu);
   constexpr uint16_t LocalIndices[] = {0, 1, 2};
-  detail::VertexJob vertexJob{std::span(pipeline.input_).first(pipeline.vertex_.input.size()),
-                              std::span(write).first(pipeline.vertex_.output.size()),
-                              1, vs.uniform};
+  detail::VertexJob vertexJob{
+      std::span(pipeline.input_).first(pipeline.vertex_.input.size()),
+      std::span(write).first(pipeline.vertex_.output.size()), 1, vs.uniform};
   const detail::RasterJob Raster{
       Clip,         std::span(varying).first(pipeline.pixel_.input.size()),
       LocalIndices, ps.uniform,
