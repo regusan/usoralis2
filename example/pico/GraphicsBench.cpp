@@ -289,28 +289,28 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
                const glm::vec3 (&positions)[V], const glm::vec3 (&normals)[V],
                const uint16_t (&indices)[I])
 {
-  float angle = 0;
-  auto draw = [&]
+  // 回転条件は常に同じ12視点を通る。速度差による視点分布の偏りを防ぐ。
+  const unsigned Frames = rotate ? 12 : 1;
+  auto draw = [&](bool present)
   {
-    DrawBunny(target, angle, shader, positions, normals, indices);
-    if (rotate)
+    for (unsigned frame = 0; frame < Frames; ++frame)
     {
-      angle += 5;
-      if (angle >= 360)
+      DrawBunny(target, frame * 30.0f, shader, positions, normals, indices);
+      if (present)
       {
-        angle -= 360;
+        display.Present(target);
       }
     }
   };
-  draw();
-  display.Present(target);
-  Measure(name, parameter, "triangles", I / 3, draw, 0, V);
-  angle = 0;
-  Measure(name, parameter, "frames", 1, [&]
+  draw(true);
+  Measure(name, parameter, "triangles", I / 3 * Frames, [&]
           {
-            draw();
-            display.Present(target);
-          }, 0, V);
+            draw(false);
+          }, 0, V * Frames);
+  Measure(name, parameter, "frames", Frames, [&]
+          {
+            draw(true);
+          }, 0, V * Frames);
 }
 
 }  // namespace

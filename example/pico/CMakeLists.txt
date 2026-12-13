@@ -1,5 +1,5 @@
 add_executable(usoralis-pico-demo main.cpp CpuMemory.cpp DisplayBench.cpp GraphicsBench.cpp)
-target_compile_definitions(usoralis-pico-demo PRIVATE PICO_STACK_SIZE=0x2000)
+target_compile_definitions(usoralis-pico-demo PRIVATE PICO_STACK_SIZE=0x1000)
 target_link_libraries(usoralis-pico-demo PRIVATE usoralis-pico hardware_clocks)
 target_include_directories(usoralis-pico-demo PRIVATE ../common ../assets)
 pico_enable_stdio_usb(usoralis-pico-demo 1)

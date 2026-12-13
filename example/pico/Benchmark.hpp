@@ -1,5 +1,6 @@
 #pragma once
 
+#include <hardware/structs/xip.h>
 #include <pico/stdlib.h>
 #include <usoralis/pico/Display.hpp>
 
@@ -22,6 +23,8 @@ struct Result
   uint64_t work;
   uint64_t pixels;
   uint64_t vertices;
+  uint32_t xipHits;
+  uint32_t xipAccesses;
 };
 
 inline std::vector<Result> results;
@@ -42,6 +45,8 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
   } while (time_us_64() < until);
   for (int repeat = 0; repeat < 3; ++repeat)
   {
+    xip_ctrl_hw->ctr_hit = 0;
+    xip_ctrl_hw->ctr_acc = 0;
     uint64_t iterations = 0;
     const auto Start = time_us_64();
     do
@@ -50,7 +55,9 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
       ++iterations;
     } while (time_us_64() - Start < 2000000);
     const auto Elapsed = time_us_64() - Start;
-    results.push_back({name, parameter, unit, repeat, Elapsed, iterations, work, pixels, vertices});
+    const uint32_t Hits = xip_ctrl_hw->ctr_hit;
+    const uint32_t Accesses = xip_ctrl_hw->ctr_acc;
+    results.push_back({name, parameter, unit, repeat, Elapsed, iterations, work, pixels, vertices, Hits, Accesses});
   }
 }
 
@@ -60,15 +67,17 @@ inline void PrintResults()
          static_cast<unsigned long>(systemHz), static_cast<unsigned long>(spiHz),
          Framebuffer::Width, Framebuffer::Height);
   puts("BENCH_BEGIN,1");
-  puts("name,parameter,unit,repeat,elapsed_us,iterations,work_per_iteration,pixels_per_iteration,vertices_per_iteration");
+  puts("name,parameter,unit,repeat,elapsed_us,iterations,work_per_iteration,pixels_per_iteration,vertices_per_iteration,xip_hits,xip_accesses");
   for (const auto& r : results)
   {
-    printf("%s,%d,%s,%d,%llu,%llu,%llu,%llu,%llu\n", r.name, r.parameter, r.unit,
+    printf("%s,%d,%s,%d,%llu,%llu,%llu,%llu,%llu,%lu,%lu\n", r.name, r.parameter, r.unit,
            r.repeat, static_cast<unsigned long long>(r.elapsedUs),
            static_cast<unsigned long long>(r.iterations),
            static_cast<unsigned long long>(r.work),
            static_cast<unsigned long long>(r.pixels),
-           static_cast<unsigned long long>(r.vertices));
+           static_cast<unsigned long long>(r.vertices),
+           static_cast<unsigned long>(r.xipHits),
+           static_cast<unsigned long>(r.xipAccesses));
   }
   puts("BENCH_END");
   stdio_flush();
