@@ -1,4 +1,4 @@
-#include "../example/bmp/Scene.hpp"
+#include "../example/common/Scene.hpp"
 
 #include <cmath>
 #include <cstdlib>

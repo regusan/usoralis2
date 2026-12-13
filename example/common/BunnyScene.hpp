@@ -45,14 +45,15 @@ struct BunnyPixelUniform
 
 /// @brief 頂点をクリップ座標へ変換する。
 inline BunnyVertexOut BunnyVertexMain(const BunnyVertexIn& in,
-                               const BunnyVertexUniform& uniform)
+                                      const BunnyVertexUniform& uniform)
 {
   const auto Clip = uniform.mvp * glm::vec4(in.position, 1.0f);
   return {{Clip.x, Clip.y, Clip.z, Clip.w}, uniform.normalMatrix * in.normal};
 }
 
 /// @brief 補間法線を正規化し、Lambert反射を求める。
-inline Color BunnyPixelMain(const BunnyPixelIn& in, const BunnyPixelUniform& uniform)
+inline Color BunnyPixelMain(const BunnyPixelIn& in,
+                            const BunnyPixelUniform& uniform)
 {
   const float LengthSquared = glm::dot(in.normal, in.normal);
   float diffuse = 0.0f;
@@ -84,8 +85,7 @@ std::vector<uint16_t> SortTriangles(const glm::mat4& modelView,
   std::iota(order.begin(), order.end(), size_t{0});
   for (size_t i = 0; i < order.size(); ++i)
   {
-    triangleDepths[i] = depths[indices[i * 3]] +
-                        depths[indices[i * 3 + 1]] +
+    triangleDepths[i] = depths[indices[i * 3]] + depths[indices[i * 3 + 1]] +
                         depths[indices[i * 3 + 2]];
   }
   std::stable_sort(order.begin(), order.end(),
@@ -132,9 +132,8 @@ void RenderBunnyScene(float angle, const glm::vec3 (&positions)[V],
       glm::normalize(glm::vec3(-0.45f, 0.75f, 1.0f))};
 
   const auto Indices = SortTriangles(ModelView, positions, indices);
-  const Stream Streams[] = {SoA("position", positions),
-                            SoA("normal", normals)};
-  const Mesh BunnyMesh{Streams, Indices, V};
+  const Stream streams[] = {SoA("position", positions), SoA("normal", normals)};
+  const Mesh BunnyMesh{streams, Indices, V};
   constexpr auto Vertex = MakeVertexShader<BunnyVertexMain>();
   constexpr auto Pixel = MakePixelShader<BunnyPixelMain>();
 

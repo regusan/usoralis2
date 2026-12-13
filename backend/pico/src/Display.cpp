@@ -60,10 +60,10 @@ void Display::Present(const Framebuffer& target)
         static_cast<uint8_t>(first >> 8), static_cast<uint8_t>(first),
         static_cast<uint8_t>(last >> 8), static_cast<uint8_t>(last)};
   };
-  Command(0x2a, window(config.xOffset,
-                       config.xOffset + Framebuffer::Width - 1));
-  Command(0x2b, window(config.yOffset,
-                       config.yOffset + Framebuffer::Height - 1));
+  Command(0x2a,
+          window(config.xOffset, config.xOffset + Framebuffer::Width - 1));
+  Command(0x2b,
+          window(config.yOffset, config.yOffset + Framebuffer::Height - 1));
   Command(0x2c);
   gpio_put(config.cs, false);
   gpio_put(config.dc, true);
@@ -79,8 +79,8 @@ void Display::Present(const Framebuffer& target)
     for (int x = 0; x < Framebuffer::Width; ++x)
     {
       const auto& color = target.pixels[y * Framebuffer::Width + x];
-      const uint16_t Packed = ((color.r & 0xf8u) << 8) |
-                              ((color.g & 0xfcu) << 3) | (color.b >> 3);
+      const uint16_t Packed =
+          ((color.r & 0xf8u) << 8) | ((color.g & 0xfcu) << 3) | (color.b >> 3);
       line[x * 2] = static_cast<uint8_t>(Packed >> 8);
       line[x * 2 + 1] = static_cast<uint8_t>(Packed);
     }

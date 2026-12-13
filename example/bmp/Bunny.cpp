@@ -1,6 +1,6 @@
 #include "Bunny.hpp"
-#include "BunnyScene.hpp"
 #include "BmpWriter.hpp"
+#include "BunnyScene.hpp"
 
 #include <chrono>
 #include <iostream>
@@ -15,14 +15,14 @@ bool RenderBunny(float angle, const char* path)
   Framebuffer target;
   target.pixels.fill({24, 32, 44});
   std::chrono::steady_clock::duration elapsed{};
-  RenderBunnyScene(angle, bunny::Positions, bunny::Normals, bunny::Indices,
-                   [&](const Mesh& mesh, BoundVertexShader vs,
-                       BoundPixelShader ps)
-                   {
-                     const auto Start = std::chrono::steady_clock::now();
-                     Draw(mesh, vs, ps, target);
-                     elapsed = std::chrono::steady_clock::now() - Start;
-                   });
+  RenderBunnyScene(
+      angle, bunny::Positions, bunny::Normals, bunny::Indices,
+      [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
+      {
+        const auto Start = std::chrono::steady_clock::now();
+        Draw(mesh, vs, ps, target);
+        elapsed = std::chrono::steady_clock::now() - Start;
+      });
   std::vector<Rgb8> pixels;
   pixels.reserve(target.pixels.size());
   size_t covered = 0;

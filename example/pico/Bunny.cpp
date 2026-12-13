@@ -1,5 +1,5 @@
-#include "Board.hpp"
 #include "Bunny.hpp"
+#include "Board.hpp"
 #include "BunnyScene.hpp"
 
 #include <pico/stdlib.h>
@@ -20,15 +20,15 @@ int main()
     target.pixels.fill({24, 32, 44});
     const auto Start = time_us_64();
     uint64_t drawUs = 0;
-    RenderBunnyScene(angle, bunny::lod3::Positions, bunny::lod3::Normals,
-                     bunny::lod3::Indices,
-                     [&](const Mesh& mesh, BoundVertexShader vs,
-                         BoundPixelShader ps)
-                     {
-                       const auto DrawStart = time_us_64();
-                       Draw(mesh, vs, ps, target);
-                       drawUs = time_us_64() - DrawStart;
-                     });
+    RenderBunnyScene(
+        angle, bunny::lod3::Positions, bunny::lod3::Normals,
+        bunny::lod3::Indices,
+        [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
+        {
+          const auto DrawStart = time_us_64();
+          Draw(mesh, vs, ps, target);
+          drawUs = time_us_64() - DrawStart;
+        });
     const auto RenderEnd = time_us_64();
     display.Present(target);
     printf("prepare_us=%llu draw_us=%llu present_us=%llu\n",

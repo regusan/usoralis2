@@ -80,7 +80,9 @@ jobs:
   pico:
     name: Pico 2 (GCC 16)
     runs-on: ubuntu-24.04
-    container: ghcr.io/tttapa/docker-arm-cross-toolchain:arm-pico2-eabi-gcc16-1.3.0
+    container:
+      image: ghcr.io/tttapa/docker-arm-cross-toolchain:arm-pico2-eabi-gcc16-1.3.0
+      options: --user root
     steps:
       - uses: actions/checkout@v4
         with:

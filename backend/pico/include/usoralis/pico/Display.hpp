@@ -19,7 +19,7 @@ struct DisplayConfig
 /// @brief ST7789へのRGB565転送を担当する。
 class Display
 {
-public:
+ public:
   explicit Display(DisplayConfig config);
   ~Display();
   Display(const Display&) = delete;
@@ -28,7 +28,7 @@ public:
   /// @brief RGB888から1行ずつ変換し、DMAで転送する。
   void Present(const Framebuffer& target);
 
-private:
+ private:
   void Command(uint8_t command, std::span<const uint8_t> data = {});
   DisplayConfig config;
   int channel;

@@ -1,5 +1,5 @@
 // 元のサンプルと同じシェーダーを使用する。
-#include "../example/bmp/Scene.hpp"
+#include "../example/common/Scene.hpp"
 
 #include <chrono>
 #include <cstdlib>
