@@ -170,8 +170,7 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
          Unique * 3, static_cast<unsigned long long>(covered));
   draw();
   display.Present(target);
-  Measure(name, parameter, "triangles", count, draw, covered, Unique * 3,
-          1);
+  Measure(name, parameter, "triangles", count, draw, covered, Unique * 3, 1);
   Measure(
       name, parameter, "frames", 1,
       [&]
