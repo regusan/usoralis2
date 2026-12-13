@@ -41,6 +41,15 @@ double Area(Point a, Point b, Point p)
 /// @brief 実行入口。
 int main()
 {
+  // LESS、遠面クリア値、範囲外の深度を検証する。
+  uint16_t depth = 0xffffu;
+  if (!TestDepth(&depth, 0.5f) || TestDepth(&depth, 0.5f) ||
+      TestDepth(&depth, 0.75f) || !TestDepth(&depth, -0.5f) ||
+      TestDepth(&depth, -1.1f) || TestDepth(&depth, 1.1f) ||
+      depth != 16384u)
+  {
+    std::abort();
+  }
   // 検証結果を再現できるよう、乱数のシードを固定する。
   std::mt19937 rng(42);  // NOLINT(bugprone-random-generator-seed)
   std::uniform_real_distribution<float> xy(-100, 400), wd(.3f, 4.f),

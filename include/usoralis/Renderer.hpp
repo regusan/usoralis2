@@ -113,6 +113,18 @@ struct Framebuffer
   std::array<Pixel, Width * Height> pixels{};
 };
 
+/// @brief 共有可能なD16_UNORM深度バッファ。フレーム開始時にClearする。
+struct DepthBuffer
+{
+  std::array<uint16_t, Framebuffer::Width * Framebuffer::Height> values;
+
+  /// @brief 遠面の深度で初期化する。
+  void Clear()
+  {
+    values.fill(0xffffu);
+  }
+};
+
 /// @brief Uniformを束縛した頂点シェーダー。
 /// @note Uniformの実体はDraw完了まで保持する。
 using BoundVertexShader = detail::BoundShader<detail::VertexDesc>;
@@ -145,9 +157,10 @@ constexpr auto MakePixelShader();
 /// @param vs Uniformを束縛済みの頂点シェーダー。
 /// @param ps Uniformを束縛済みのピクセルシェーダー。
 /// @param target 描画先。
+/// @param depth 深度バッファ。nullptrなら深度テストを無効にする。
 /// @throws std::runtime_error 属性やインデックスが不正な場合。
 void Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
-          Framebuffer& target);
+          Framebuffer& target, DepthBuffer* depth = nullptr);
 
 }  // namespace usoralis
 

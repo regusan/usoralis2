@@ -224,11 +224,29 @@ inline WeightPlane MakeWeightPlane(Vec2 a, Vec2 b, float invArea)
   const float Dx = (a.y - b.y) * invArea, Dy = (b.x - a.x) * invArea;
   return {Dx, Dy, (a.x * b.y - a.y * b.x) * invArea};
 }
+/// @brief NDC深度をD16に変換し、LESSで比較・更新する。
+inline bool TestDepth(uint16_t* depth, float z)
+{
+  // クリップ範囲外と非有限値は書き込まない。
+  if (!(z >= -1.0f && z <= 1.0f))
+  {
+    return false;
+  }
+  const auto Value = static_cast<uint16_t>((z + 1.0f) * 32767.5f + 0.5f);
+  if (Value >= *depth)
+  {
+    return false;
+  }
+  *depth = Value;
+  return true;
+}
+
 // 比較用の従来カーネル（1三角形）と同じ補間・シェーダーを用いるフォールバック。
 /// @brief 整数走査の対象外となる三角形を従来方式で描画する。
 template <auto Main, class In, class U>
 void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
                           const std::array<float, 3>& invW,
+                          const std::array<float, 3>& ndcZ,
                           const std::array<In, 3>& values, const U& uniform)
 {
   const float Area = Edge(p[0], p[1], p[2]);
@@ -246,6 +264,12 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
       Vec4 b{Edge(p[1], p[2], Q) / Area, Edge(p[2], p[0], Q) / Area,
              Edge(p[0], p[1], Q) / Area, 0};
       if (b.x < 0 || b.y < 0 || b.z < 0)
+      {
+        continue;
+      }
+      if (job.depth &&
+          !TestDepth(&job.depth->values[y * Framebuffer::Width + x],
+                     b.x * ndcZ[0] + b.y * ndcZ[1] + b.z * ndcZ[2]))
       {
         continue;
       }
@@ -405,7 +429,7 @@ void RasterKernel(const RasterJob& job)
   for (size_t t = 0; t < job.indices.size(); t += 3)
   {
     std::array<Vec2, 3> p, screen;
-    std::array<float, 3> invW;
+    std::array<float, 3> invW, ndcZ;
     std::array<In, 3> values;
     bool valid = true;
     for (int i = 0; i < 3; ++i)
@@ -419,6 +443,7 @@ void RasterKernel(const RasterJob& job)
         break;
       }
       invW[i] = 1.0f / Clip.w;
+      ndcZ[i] = Clip.z * invW[i];
       p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
       screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
                    (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
@@ -438,7 +463,7 @@ void RasterKernel(const RasterJob& job)
     CoverageSetup coverage;
     if (!SetupCoverage(screen, coverage))
     {
-      RasterLegacyTriangle<Main>(job, p, invW, values, uniform);
+      RasterLegacyTriangle<Main>(job, p, invW, ndcZ, values, uniform);
       continue;
     }
     if (coverage.box.x0 >= coverage.box.x1 ||
@@ -462,6 +487,10 @@ void RasterKernel(const RasterJob& job)
       invWDx = (invW[0] - invW[2]) * B0.dx + (invW[1] - invW[2]) * B1.dx;
       invWDy = (invW[0] - invW[2]) * B0.dy + (invW[1] - invW[2]) * B1.dy;
     }
+    const float ZDx =
+        (ndcZ[0] - ndcZ[2]) * B0.dx + (ndcZ[1] - ndcZ[2]) * B1.dx;
+    const float ZDy =
+        (ndcZ[0] - ndcZ[2]) * B0.dy + (ndcZ[1] - ndcZ[2]) * B1.dy;
     auto span = [&](int y, int left, int right)
     {
       // 毎行、頂点2を原点として初期化し、行をまたぐ累積誤差を避ける。
@@ -470,14 +499,32 @@ void RasterKernel(const RasterJob& job)
       auto value = StartAttributes(Planes, Px, Py);
       const auto Dx = Planes.dx;
       auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
+      auto* depth = job.depth
+                        ? &job.depth->values[y * Framebuffer::Width + left]
+                        : nullptr;
+      float z = ndcZ[2] + ZDx * Px + ZDy * Py;
+      auto pass = [&]
+      {
+        if (!depth)
+        {
+          return true;
+        }
+        const bool Passed = TestDepth(depth++, z);
+        z += ZDx;
+        return Passed;
+      };
       if constexpr (HasPerspective<In>())
       {
         float denominator = invW[2] + invWDx * Px + invWDy * Py;
         const float Step = invWDx;
         for (int x = left; x < right; ++x)
         {
-          const float Reciprocal = 1.0f / denominator;
-          *dst++ = Main(ResolvePerspective(value, Reciprocal), uniform);
+          if (pass())
+          {
+            const float Reciprocal = 1.0f / denominator;
+            *dst = Main(ResolvePerspective(value, Reciprocal), uniform);
+          }
+          ++dst;
           AdvanceAttributes(value, Dx);
           denominator += Step;
         }
@@ -486,7 +533,11 @@ void RasterKernel(const RasterJob& job)
       {
         for (int x = left; x < right; ++x)
         {
-          *dst++ = Main(value, uniform);
+          if (pass())
+          {
+            *dst = Main(value, uniform);
+          }
+          ++dst;
           AdvanceAttributes(value, Dx);
         }
       }

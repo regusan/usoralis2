@@ -59,7 +59,7 @@ namespace usoralis
 
 // シェーダーの組み合わせに依存しない共通の描画処理。
 void Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
-          Framebuffer& target)
+          Framebuffer& target, DepthBuffer* depth)
 {
   using detail::DescribeField;
   using detail::Find;
@@ -130,7 +130,7 @@ void Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
   // 5. カーネル実行: 頂点処理完了後、同じ中間SoAをラスタカーネルから参照する。
   vs.shader.execute({VertexInput, write, mesh.vertexCount, vs.uniform});
   ps.shader.execute(
-      {outputs[Position], PixelInput, mesh.indices, ps.uniform, target});
+      {outputs[Position], PixelInput, mesh.indices, ps.uniform, target, depth});
 }
 
 }  // namespace usoralis
