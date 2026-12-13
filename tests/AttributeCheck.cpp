@@ -57,7 +57,12 @@ void CheckVertexCache()
   std::array<std::byte, 4096> workspace;
   RenderContext context{workspace};
   Framebuffer a, b;
-  if (Draw(context, A, Vertex(Vu), PixelUv(Pu), a) != DrawResult::Success ||
+  Pipeline pipeline;
+  if (PreparePipeline(pipeline, A, Vertex(Vu), PixelUv(Pu)) !=
+          DrawResult::Success ||
+      pipeline.RequiredBytes() != 67 * (sizeof(Vec4) + sizeof(Uv)) ||
+      Draw(context, pipeline, Vertex(Vu), PixelUv(Pu), a) !=
+          DrawResult::Success ||
       context.cacheStats.misses != 6 || context.cacheStats.hits != 0 ||
       Draw(context, B, Vertex(Vu), PixelUv(Pu), b) != DrawResult::Success ||
       context.cacheStats.misses != 3 || context.cacheStats.hits != 3)
@@ -75,6 +80,20 @@ void CheckVertexCache()
     covered += L.r != 0;
   }
   if (!covered)
+  {
+    std::abort();
+  }
+  if (Draw(context, pipeline, Vertex(Vu), PixelLit(Pu), a) !=
+      DrawResult::InvalidAttribute)
+  {
+    std::abort();
+  }
+  const uint16_t Invalid[] = {0, 1, 129};
+  const Mesh Bad{Streams, Invalid, 129};
+  if (PreparePipeline(pipeline, Bad, Vertex(Vu), PixelUv(Pu)) !=
+          DrawResult::InvalidMesh ||
+      Draw(context, pipeline, Vertex(Vu), PixelUv(Pu), a) !=
+          DrawResult::InvalidAttribute)
   {
     std::abort();
   }

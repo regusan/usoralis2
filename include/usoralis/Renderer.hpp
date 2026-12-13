@@ -176,6 +176,46 @@ struct RenderContext
   size_t peakBytes = 0;
 };
 
+/// @brief Meshとシェーダーのリンク結果。頂点・Indexの実体は外部で保持する。
+/// @note 構築後にMeshのIndexや属性の構成を変更した場合は再構築する。
+class Pipeline
+{
+ public:
+  static constexpr size_t MaxAttributes = 16;
+  static constexpr size_t CacheSize = 64;
+
+  /// @brief 必要なキャッシュと三角形一時領域のバイト数。
+  size_t RequiredBytes() const
+  {
+    return requiredBytes_;
+  }
+
+ private:
+  friend DrawResult PreparePipeline(Pipeline&, const Mesh&, BoundVertexShader,
+                                    BoundPixelShader);
+  friend DrawResult Draw(RenderContext&, const Pipeline&, BoundVertexShader,
+                          BoundPixelShader, Framebuffer&, DepthBuffer*);
+
+  std::span<const uint16_t> indices_;
+  detail::VertexDesc vertex_{};
+  detail::PixelDesc pixel_{};
+  std::array<Stream, MaxAttributes> input_{};
+  std::array<size_t, MaxAttributes> offsets_{};
+  std::array<size_t, MaxAttributes> slots_{};
+  size_t position_ = 0;
+  size_t requiredBytes_ = 0;
+  bool ready_ = false;
+};
+
+/// @brief Indexの検証と属性リンクを事前に行う。動的確保は行わない。
+DrawResult PreparePipeline(Pipeline& pipeline, const Mesh& mesh,
+                           BoundVertexShader vs, BoundPixelShader ps);
+
+/// @brief 事前リンク済みのMeshを描画する。UniformはDrawごとに変更可能。
+DrawResult Draw(RenderContext& context, const Pipeline& pipeline,
+                BoundVertexShader vs, BoundPixelShader ps, Framebuffer& target,
+                DepthBuffer* depth = nullptr);
+
 /// @brief 固定容量の頂点キャッシュを使って三角形ごとに描画する。
 DrawResult Draw(RenderContext& context, const Mesh& mesh, BoundVertexShader vs,
                 BoundPixelShader ps, Framebuffer& target,
