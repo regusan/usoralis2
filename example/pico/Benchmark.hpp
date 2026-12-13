@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <vector>
-#include <cstring>
 
 namespace usoralis::example::bench
 {
@@ -38,6 +37,9 @@ inline uint32_t qmiTiming;
 inline bool fullMode = false;
 inline uint64_t benchmarkDeadline = 0;
 inline unsigned skippedCases = 0;
+inline Framebuffer secondaryTarget;
+inline bool stopRequested = false;
+bool PollBenchmarkCommands();
 
 inline void PrintRow(const Result& r, const char* prefix)
 {
@@ -57,9 +59,11 @@ inline void PrintRow(const Result& r, const char* prefix)
 template <class F>
 void Measure(const char* name, int parameter, const char* unit, uint64_t work,
              F run, uint64_t pixels = 0, uint64_t vertices = 0,
-             uint32_t frames = 0, uint32_t minFrames = 30)
+             uint32_t frames = 0, uint32_t minFrames = 30,
+             pico::Display* pipeline = nullptr)
 {
-  if (!fullMode && benchmarkDeadline && time_us_64() >= benchmarkDeadline)
+  if (stopRequested || PollBenchmarkCommands() ||
+      (!fullMode && benchmarkDeadline && time_us_64() >= benchmarkDeadline))
   {
     ++skippedCases;
     return;
@@ -76,6 +80,10 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
     run();
     warmed += frames;
   } while (time_us_64() < until || (frames && warmed < 3));
+  if (pipeline)
+  {
+    pipeline->Wait();
+  }
   for (int repeat = 0; repeat < static_cast<int>(Repeats); ++repeat)
   {
     xip_ctrl_hw->ctr_hit = 0;
@@ -88,6 +96,10 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
       ++iterations;
     } while (time_us_64() - Start < Duration ||
              (frames && iterations * frames < minFrames));
+    if (pipeline)
+    {
+      pipeline->Wait();
+    }
     const auto Elapsed = time_us_64() - Start;
     const uint32_t Hits = xip_ctrl_hw->ctr_hit;
     const uint32_t Accesses = xip_ctrl_hw->ctr_acc;

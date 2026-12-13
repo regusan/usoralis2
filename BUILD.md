@@ -83,16 +83,16 @@ cmake --preset pico-release -DPICO_GCC_TRIPLE=arm-pico2-eabi
 cmake --build --preset pico-release
 ```
 
-成果物は build/pico-release/example/pico/usoralis-pico-demo.uf2 のみ。基礎性能と描画デモを統合する。
+成果物は usoralis-pico-demo.uf2（460 MHz）と usoralis-pico-demo-stock.uf2（定格）。基礎性能と描画デモを統合する。
 旧uSolarisの筐体（ST7789 240×240、SPI1）に合わせる。配線は example/pico/Board.hpp で変更する。
 GP10=SCK, GP11=MOSI, GP9=CS, GP8=DC, GP12=RESET, GP7=BL（アクティブHigh）。
 旧版と同じ初期化値・SPIモード0・62.5 MHz要求値を使用する。実際のSPI周波数はUSBログに出力する。
-旧版の460 MHzオーバークロックと1.50 V設定は引き継がず、SDKの定格設定で動作させる。
+460 MHz版は旧版の1.50 V・QMI 4分周（115 MHz）を使用する。定格外であり実機の安定性は保証しない。SELECTを押しながら起動すると定格に戻る。
 参照: https://github.com/regusan/uSolaris/blob/7665fe7ada11d01d234f63b45ffb62335f5ae293/examples/pico/LcdDriver.hpp
 LCDの電圧・バックライトの駆動回路を確認してから接続すること。
-RGB888のフレームバッファは静的に確保し、RGB565に1行ずつ変換してDMA転送する。
+RGB565のフレームバッファ2面を静的に確保し、PIOへ16bit DMAで直接転送する。
 Bunnyは実機のメモリに収まるLODを使用する。深度テスト未実装のため平均深度順の近似描画。
-電源投入後にCPU・メモリ・LCD・描画の全ケースを自動実行する。各ケースは1秒のウォームアップと2秒以上の計測を3回行う。USB未接続でも開始し、完了後は回転デモを表示しながらCSVを再送する。
+電源投入後にCPU・メモリ・LCD・描画の全ケースを自動実行する。QuickはCPU等50ms×3、描画30フレーム以上、回転36フレーム以上。50秒経過後は次の測定条件を省略する。Fullは従来の長時間測定を行う。USB未接続でも開始し、完了後は回転デモを表示しながらCSVを再送する。
 Windowsでは `powershell -ExecutionPolicy Bypass -File tools/benchmark/Collect.ps1` でUSBシリアルの結果を集計できる。
 
 ### ベンチマークの条件
@@ -111,3 +111,9 @@ Windowsでは `powershell -ExecutionPolicy Bypass -File tools/benchmark/Collect.
 - GLMの行列演算には最適化による消去を防ぐためのメモリバリアが含まれる。MIPSはNOP列の実効値でCPU全般の命令実行性能ではない。
 
 - 受信する行数を検証し、途中切断時は再送された完全な結果を待つ。描画のみ・LCD込みのFPSを個別に集計する。
+
+### 操作
+
+左側十字キーで視点回転、右側でズーム・横移動。STARTでマテリアル、SELECTでLODを変更する。
+USBシリアルの RESET、BENCH QUICK、BENCH FULL、BENCH CPU、BENCH LCD、BENCH GPU、STOP、RESULT、MATERIAL 0〜6、LOD 2〜5、VIEW yaw pitch、ZOOM distance、ROTATE に対応する。
+描画結果はQuickでは1区間（30フレーム以上）、Fullは3区間。LCDの60 FPSは実機測定で確認する。

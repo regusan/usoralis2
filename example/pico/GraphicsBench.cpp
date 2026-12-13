@@ -118,6 +118,11 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
       return;
     }
   }
+  if (stopRequested || (!fullMode && time_us_64() >= benchmarkDeadline))
+  {
+    skippedCases += 2;
+    return;
+  }
   // 大量三角形でもメモリが不足しないよう、256組を上限としてインデックスを再利用する。
   static Vec2 positions[UniqueTriangles * 3];
   static Uv uvs[UniqueTriangles * 3];
@@ -175,24 +180,31 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
   const BoundPixelShader shaders[] = {
       UnlitPs(Pu), FlatPs(Pu), LinearPs(Pu), PerspectivePs(Pu),
       PixelUv(Pu), FourPs(Pu), EightPs(Pu)};
+  auto render = [&](Framebuffer& buffer)
+  {
+    buffer.pixels.fill({10, 15, 24});
+    Draw(mesh, shader == 4 ? Vertex(Vu) : TriVs(Vu), shaders[shader], buffer);
+  };
   auto draw = [&]
   {
-    target.pixels.fill({10, 15, 24});
-    Draw(mesh, shader == 4 ? Vertex(Vu) : TriVs(Vu), shaders[shader], target);
+    render(target);
   };
   printf("BENCH_GEOMETRY,%s,%d,%u,%u,%llu\n", name, parameter, count,
          Unique * 3, static_cast<unsigned long long>(covered));
   draw();
   display.Present(target);
   Measure(name, parameter, "triangles", count, draw, covered, Unique * 3, 1);
+  bool swap = false;
   Measure(
       name, parameter, "frames", 1,
       [&]
       {
-        draw();
-        display.Present(target);
+        auto& buffer = swap ? secondaryTarget : target;
+        render(buffer);
+        display.Submit(buffer);
+        swap = !swap;
       },
-      covered, Unique * 3, 1);
+      covered, Unique * 3, 1, 30, &display);
 }
 
 Color BunnyUnlit(const Empty&, const BunnyPixelUniform&)
@@ -333,20 +345,27 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
   {
     return;
   }
+  if (stopRequested || (!fullMode && time_us_64() >= benchmarkDeadline))
+  {
+    skippedCases += 2;
+    return;
+  }
   // 10度刻みの36視点を必ず測定する。
   const unsigned Frames = rotate ? 36 : 1;
+  bool swap = false;
   auto draw = [&](bool present)
   {
     for (unsigned frame = 0; frame < Frames; ++frame)
     {
-      DrawBunny(target, frame * 10.0f, shader, positions, normals, indices);
+      auto& buffer = present && swap ? secondaryTarget : target;
+      DrawBunny(buffer, frame * 10.0f, shader, positions, normals, indices);
       if (present)
       {
-        display.Present(target);
+        display.Submit(buffer);
+        swap = !swap;
       }
     }
   };
-  draw(true);
   Measure(
       name, parameter, "triangles", I / 3 * Frames,
       [&]
