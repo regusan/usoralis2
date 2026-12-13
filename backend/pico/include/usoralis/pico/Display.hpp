@@ -6,7 +6,7 @@
 namespace usoralis::pico
 {
 
-/// @brief SPI接続のST7789用設定（320×240、横向き）。
+/// @brief SPI接続のST7789用設定（240×240、旧uSolaris筐体）。
 struct DisplayConfig
 {
   spi_inst_t* spi;

@@ -5,10 +5,10 @@
 namespace usoralis::example
 {
 
-// 仮のST7789配線。実際の基板に合わせて変更する。
+// 旧uSolarisのLcdDriver.hppと同じ配線。
 inline pico::DisplayConfig BoardDisplayConfig()
 {
-  return {spi0, 18, 19, 17, 16, 20, 21, 40'000'000};
+  return {spi1, 10, 11, 9, 8, 12, 7, 62'500'000};
 }
 
 }  // namespace usoralis::example

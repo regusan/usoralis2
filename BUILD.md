@@ -66,7 +66,7 @@ cmake --build --preset tidy
 
 ## 現在の制約
 
-- 320×240のRGB888、深度テスト・同次クリッピングは未実装。
+- Hostは320×240、Picoは240×240のRGB888。深度テスト・同次クリッピングは未実装。
 - 固定小数点の範囲外（±1024px）は旧方式へのフォールバックを使用する。
 - 近似透視補正、64bit DDA、Uniformのスナップショットは実験のみで、採用していない。
 
@@ -84,8 +84,11 @@ cmake --build --preset pico-release
 ```
 
 成果物は build/pico-release/example/pico/ の usoralis-pico-demo.uf2 と usoralis-pico-bunny.uf2。
-初期実装はST7789 SPI 320×240を仮定し、配線は example/pico/Board.hpp で変更する。
-GP18=SCK, GP19=MOSI, GP17=CS, GP16=DC, GP20=RESET, GP21=BL（アクティブHigh）。
+旧uSolarisの筐体（ST7789 240×240、SPI1）に合わせる。配線は example/pico/Board.hpp で変更する。
+GP10=SCK, GP11=MOSI, GP9=CS, GP8=DC, GP12=RESET, GP7=BL（アクティブHigh）。
+旧版と同じ初期化値・SPIモード0・62.5 MHz要求値を使用する。実際のSPI周波数はUSBログに出力する。
+旧版の460 MHzオーバークロックと1.50 V設定は引き継がず、SDKの定格設定で動作させる。
+参照: https://github.com/regusan/uSolaris/blob/7665fe7ada11d01d234f63b45ffb62335f5ae293/examples/pico/LcdDriver.hpp
 LCDの電圧・バックライトの駆動回路を確認してから接続すること。
 RGB888のフレームバッファは静的に確保し、RGB565に1行ずつ変換してDMA転送する。
 BunnyはLOD3を用いる。深度テスト未実装のため平均深度順の近似描画。

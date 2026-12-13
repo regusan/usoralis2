@@ -77,7 +77,13 @@ struct Color
 /// @brief 固定解像度のフレームバッファ。
 struct Framebuffer
 {
-  static constexpr int Width = 320, Height = 240;
+  // ビルドターゲットごとに解像度を統一する。
+#if defined(USORALIS_FRAMEBUFFER_WIDTH)
+  static constexpr int Width = USORALIS_FRAMEBUFFER_WIDTH;
+#else
+  static constexpr int Width = 320;
+#endif
+  static constexpr int Height = 240;
   std::array<Color, Width * Height> pixels{};
 };
 

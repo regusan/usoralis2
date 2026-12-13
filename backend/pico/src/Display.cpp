@@ -3,33 +3,63 @@
 #include <hardware/dma.h>
 #include <pico/stdlib.h>
 
+#include <cstdio>
+
 namespace usoralis::pico
 {
 
 Display::Display(DisplayConfig config)
     : config(config), channel(dma_claim_unused_channel(true))
 {
-  spi_init(config.spi, config.baudRate);
+  const auto ActualBaudRate = spi_init(config.spi, config.baudRate);
+  std::printf("SPI: %u Hz\n", ActualBaudRate);
+  spi_set_format(config.spi, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
   gpio_set_function(config.sck, GPIO_FUNC_SPI);
   gpio_set_function(config.mosi, GPIO_FUNC_SPI);
+  // 旧筐体のSPI配線でのリンギングを抑える。
+  for (auto pin : {config.sck, config.mosi})
+  {
+    gpio_set_slew_rate(pin, GPIO_SLEW_RATE_SLOW);
+    gpio_set_drive_strength(pin, GPIO_DRIVE_STRENGTH_4MA);
+  }
   for (auto pin : {config.cs, config.dc, config.reset, config.backlight})
   {
     gpio_init(pin);
     gpio_put(pin, pin == config.cs);
     gpio_set_dir(pin, GPIO_OUT);
   }
-  sleep_ms(20);
   gpio_put(config.reset, true);
-  sleep_ms(120);
-  Command(0x01);
-  sleep_ms(150);
+  sleep_ms(100);
+  gpio_put(config.reset, false);
+  sleep_ms(100);
+  gpio_put(config.reset, true);
+  sleep_ms(100);
+
+  // 旧uSolarisの実機向けST7789初期化値を踏襲する。
+  Command(0x36, std::span<const uint8_t>(&config.madctl, 1));
+  const uint8_t Format[] = {0x05};
+  const uint8_t Porch[] = {0x0c, 0x0c, 0x00, 0x33, 0x33};
+  const uint8_t Gate[] = {0x35};
+  const uint8_t Vcom[] = {0x19};
+  const uint8_t Lcm[] = {0x2c};
+  const uint8_t VdvVrh[] = {0x01};
+  const uint8_t Vrh[] = {0x12};
+  const uint8_t Vdv[] = {0x20};
+  const uint8_t FrameRate[] = {0x0f};
+  const uint8_t Power[] = {0xa4, 0xa1};
+  Command(0x3a, Format);
+  Command(0xb2, Porch);
+  Command(0xb7, Gate);
+  Command(0xbb, Vcom);
+  Command(0xc0, Lcm);
+  Command(0xc2, VdvVrh);
+  Command(0xc3, Vrh);
+  Command(0xc4, Vdv);
+  Command(0xc6, FrameRate);
+  Command(0xd0, Power);
+  Command(0x21);
   Command(0x11);
   sleep_ms(120);
-  const uint8_t Format[] = {0x55};
-  Command(0x3a, Format);
-  Command(0x36, std::span<const uint8_t>(&config.madctl, 1));
-  Command(0x21);
-  Command(0x13);
   Command(0x29);
   gpio_put(config.backlight, true);
 }
@@ -41,15 +71,23 @@ Display::~Display()
 
 void Display::Command(uint8_t command, std::span<const uint8_t> data)
 {
-  gpio_put(config.cs, false);
-  gpio_put(config.dc, false);
-  spi_write_blocking(config.spi, &command, 1);
-  if (!data.empty())
+  // DC/CSのセットアップ・ホールド時間をクロック周波数に依存させない。
+  auto send = [&](bool isData, uint8_t value)
   {
-    gpio_put(config.dc, true);
-    spi_write_blocking(config.spi, data.data(), data.size());
+    gpio_put(config.dc, isData);
+    busy_wait_us_32(1);
+    gpio_put(config.cs, false);
+    busy_wait_us_32(1);
+    spi_write_blocking(config.spi, &value, 1);
+    busy_wait_us_32(1);
+    gpio_put(config.cs, true);
+    busy_wait_us_32(1);
+  };
+  send(false, command);
+  for (auto value : data)
+  {
+    send(true, value);
   }
-  gpio_put(config.cs, true);
 }
 
 void Display::Present(const Framebuffer& target)
@@ -65,8 +103,10 @@ void Display::Present(const Framebuffer& target)
   Command(0x2b,
           window(config.yOffset, config.yOffset + Framebuffer::Height - 1));
   Command(0x2c);
-  gpio_put(config.cs, false);
   gpio_put(config.dc, true);
+  busy_wait_us_32(1);
+  gpio_put(config.cs, false);
+  busy_wait_us_32(1);
 
   auto dmaConfig = dma_channel_get_default_config(channel);
   channel_config_set_transfer_data_size(&dmaConfig, DMA_SIZE_8);
@@ -98,7 +138,9 @@ void Display::Present(const Framebuffer& target)
     (void)spi_get_hw(config.spi)->dr;
   }
   spi_get_hw(config.spi)->icr = SPI_SSPICR_RORIC_BITS;
+  busy_wait_us_32(1);
   gpio_put(config.cs, true);
+  busy_wait_us_32(1);
 }
 
 }  // namespace usoralis::pico
