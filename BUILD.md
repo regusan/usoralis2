@@ -1,6 +1,6 @@
 # ビルド
 
-現段階ではHost上のBMPサンプルとテストを対象とする。PythonとPico SDKは不要。
+Host上のBMPサンプルとテスト、およびPico 2向けファームウェアを対象とする。HostではPico SDKは不要。
 
 ## 対象環境
 
@@ -46,7 +46,7 @@ docker run --rm -v "$PWD:/work" -w /work gcc:16.2.0-trixie bash -c 'apt-get upda
 
 Scanline2のBMPサンプルが3枚のBMPを出力する。ベンチマークは初期版・重心座標増分版・属性増分版を比較する。
 
-Stanford Bunny（35,947頂点、69,451三角形）の位置・法線・インデックスをヘッダーから参照し、3方向のBMPを出力する。深度テスト未実装のため、サンプル内で三角形の平均深度を使って奥から手前へ整列する。描画順による近似であり、正確な遮蔽判定ではない。アセットの出典・利用条件は `example/bmp/assets/README.md` を参照。
+Stanford Bunny（35,947頂点、69,451三角形）の位置・法線・インデックスをヘッダーから参照し、3方向のBMPを出力する。深度テスト未実装のため、サンプル内で三角形の平均深度を使って奥から手前へ整列する。描画順による近似であり、正確な遮蔽判定ではない。アセットの出典・利用条件は `example/assets/README.md` を参照。
 
 ## フォーマットと静的解析
 
@@ -69,3 +69,24 @@ cmake --build --preset tidy
 - 320×240のRGB888、深度テスト・同次クリッピングは未実装。
 - 固定小数点の範囲外（±1024px）は旧方式へのフォールバックを使用する。
 - 近似透視補正、64bit DDA、Uniformのスナップショットは実験のみで、採用していない。
+
+## Pico 2 (RP2350, Arm Cortex-M33)
+
+GCC 16以降のベアメタル用クロスコンパイラが必要。標準の古いPico SDK付属コンパイラでは代用できない。
+
+```bash
+git clone --branch 2.2.0 --depth 1 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git third_party/pico-sdk
+export PICO_SDK_PATH="$PWD/third_party/pico-sdk"
+# コンパイラのbinディレクトリをPATHに追加する。
+# arm-pico2-eabiを使う場合は以下を設定する。
+cmake --preset pico-release -DPICO_GCC_TRIPLE=arm-pico2-eabi
+cmake --build --preset pico-release
+```
+
+成果物は build/pico-release/example/pico/ の usoralis-pico-demo.uf2 と usoralis-pico-bunny.uf2。
+初期実装はST7789 SPI 320×240を仮定し、配線は example/pico/Board.hpp で変更する。
+GP18=SCK, GP19=MOSI, GP17=CS, GP16=DC, GP20=RESET, GP21=BL（アクティブHigh）。
+LCDの電圧・バックライトの駆動回路を確認してから接続すること。
+RGB888のフレームバッファは静的に確保し、RGB565に1行ずつ変換してDMA転送する。
+BunnyはLOD3を用いる。深度テスト未実装のため平均深度順の近似描画。
+USBシリアルに描画時間と転送時間を出力する。

@@ -30,6 +30,26 @@
         "USORALIS_STATIC_ANALYSIS": "ON",
         "BUILD_TESTING": "ON"
       }
+    },
+    {
+      "name": "pico-debug",
+      "displayName": "Pico 2 Debug",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/pico-debug",
+      "cacheVariables": {
+        "USORALIS_PICO": "ON",
+        "PICO_BOARD": "pico2",
+        "BUILD_TESTING": "OFF"
+      }
+    },
+    {
+      "name": "pico-release",
+      "displayName": "Pico 2 Release",
+      "inherits": "pico-debug",
+      "binaryDir": "${sourceDir}/build/pico-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "buildPresets": [
@@ -47,6 +67,14 @@
       "targets": [
         "tidy"
       ]
+    },
+    {
+      "name": "pico-debug",
+      "configurePreset": "pico-debug"
+    },
+    {
+      "name": "pico-release",
+      "configurePreset": "pico-release"
     }
   ],
   "testPresets": [

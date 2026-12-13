@@ -1,7 +1,20 @@
 cmake_minimum_required(VERSION 3.25)
-project(uSoralis2 LANGUAGES CXX)
+option(USORALIS_PICO "Build RP2350 firmware" OFF)
+if(USORALIS_PICO)
+    set(PICO_BOARD pico2 CACHE STRING "Pico board")
+    set(PICO_CXX_ENABLE_EXCEPTIONS 1)
+    set(PICO_CXX_ENABLE_RTTI 1)
+    include(cmake/pico_sdk_import.cmake)
+    project(uSoralis2 LANGUAGES C CXX ASM)
+    pico_sdk_init()
+else()
+    project(uSoralis2 LANGUAGES CXX)
+endif()
 
 option(USORALIS_STATIC_ANALYSIS "Configure Clang-only static analysis (not runnable)" OFF)
+if(USORALIS_PICO AND USORALIS_STATIC_ANALYSIS)
+    message(FATAL_ERROR "Static analysis is a Host-only configuration")
+endif()
 if(USORALIS_STATIC_ANALYSIS)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "Static analysis requires Clang")
@@ -40,6 +53,8 @@ file(GLOB_RECURSE USORALIS_FORMAT_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/*.inl"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/backend/*.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/backend/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.inl"
     "${CMAKE_CURRENT_SOURCE_DIR}/example/*.hpp"
@@ -75,11 +90,15 @@ if(USORALIS_STATIC_ANALYSIS)
     )
 endif()
 
-include(CTest)
-add_subdirectory(example/bmp)
-
-if(BUILD_TESTING)
-    add_subdirectory(tests)
+if(USORALIS_PICO)
+    add_subdirectory(backend/pico)
+    add_subdirectory(example/pico)
+else()
+    include(CTest)
+    add_subdirectory(example/bmp)
+    if(BUILD_TESTING)
+        add_subdirectory(tests)
+    endif()
 endif()
 
 # 静的解析用のダミー実装は実行用ターゲットとしてビルドしない。
