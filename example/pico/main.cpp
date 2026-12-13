@@ -101,7 +101,8 @@ void RunBench(pico::Display& display, Framebuffer& target, const char* mode)
   bench::fullMode = std::strcmp(mode, "FULL") == 0;
   bench::stopRequested = false;
   bench::skippedCases = 0;
-  bench::results.clear();
+  bench::resultCount = 0;
+  bench::droppedResults = 0;
   bench::benchmarkDeadline = time_us_64() + 50000000;
   if (std::strcmp(mode, "LCD") == 0)
   {
@@ -157,7 +158,6 @@ int main()
   static Framebuffer target;
   bench::spiHz = display.BaudRate();
   bench::hardwareSpiHz = display.SpiBaudRate();
-  bench::results.reserve(576);
   target.pixels.fill({12, 30, 56});
   display.Present(target);
   RunBench(display, target, "QUICK");
@@ -249,7 +249,7 @@ int main()
     pitch = std::clamp(pitch, -80.0f, 80.0f);
     distance = std::clamp(distance, 2.8f, 8.0f);
     offsetX = std::clamp(offsetX, -0.8f, 0.8f);
-    auto& buffer = swap ? bench::secondaryTarget : target;
+    auto& buffer = swap ? bench::SecondaryTarget() : target;
     bench::DrawDemo(buffer, yaw, pitch, distance, offsetX, shader, lod);
     display.Submit(buffer);
     swap = !swap;

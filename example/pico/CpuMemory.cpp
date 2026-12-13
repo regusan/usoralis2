@@ -363,29 +363,30 @@ void RunCpuMemory()
             floatSink = v[0][0];
           });
 
-  constexpr unsigned Words = 16384;
-  auto source = std::make_unique<uint32_t[]>(Words);
-  auto dest = std::make_unique<uint32_t[]>(Words);
-  std::memcpy(source.get(), FlashData.data(), Words * 4);
+  constexpr unsigned Words = SramWords;
+  auto& cpu = *std::construct_at(&storage.cpu);
+  auto* source = cpu.source.data();
+  auto* dest = cpu.dest.data();
+  std::memcpy(source, FlashData.data(), Words * 4);
   Measure("sram_read", Words * 4, "bytes", Words * 4,
           [&]
           {
-            integerSink = ReadWords(source.get(), Words);
+            integerSink = ReadWords(source, Words);
           });
   Measure("sram_random", Words * 4, "accesses", Words,
           [&]
           {
-            integerSink = ReadRandom(source.get(), Words);
+            integerSink = ReadRandom(source, Words);
           });
   Measure("sram_dependent", Words * 4, "accesses", Words,
           [&]
           {
-            integerSink = ReadDependent(source.get(), Words);
+            integerSink = ReadDependent(source, Words);
           });
   Measure("sram_write", Words * 4, "bytes", Words * 4,
           [&]
           {
-            volatile uint32_t* ptr = dest.get();
+            volatile uint32_t* ptr = dest;
             for (unsigned i = 0; i < Words; ++i)
             {
               ptr[i] = i;
@@ -394,14 +395,14 @@ void RunCpuMemory()
   Measure("sram_memcpy", Words * 4, "bytes", Words * 4,
           [&]
           {
-            std::memcpy(dest.get(), source.get(), Words * 4);
-            asm volatile("" : : "r"(dest.get()) : "memory");
+            std::memcpy(dest, source, Words * 4);
+            asm volatile("" : : "r"(dest) : "memory");
           });
   Measure("sram_memset", Words * 4, "bytes", Words * 4,
           [&]
           {
-            std::memset(dest.get(), 0x55, Words * 4);
-            asm volatile("" : : "r"(dest.get()) : "memory");
+            std::memset(dest, 0x55, Words * 4);
+            asm volatile("" : : "r"(dest) : "memory");
           });
   const int Channel = dma_claim_unused_channel(true);
   auto config = dma_channel_get_default_config(Channel);
@@ -410,13 +411,13 @@ void RunCpuMemory()
   channel_config_set_write_increment(&config, true);
   auto copy = [&](const uint32_t* from)
   {
-    dma_channel_configure(Channel, &config, dest.get(), from, Words, true);
+    dma_channel_configure(Channel, &config, dest, from, Words, true);
     dma_channel_wait_for_finish_blocking(Channel);
   };
   Measure("sram_dma", Words * 4, "bytes", Words * 4,
           [&]
           {
-            copy(source.get());
+            copy(source);
           });
   Measure("flash_dma", Words * 4, "bytes", Words * 4,
           [&]
@@ -435,12 +436,13 @@ void RunCpuMemory()
             xip_ctrl_hw->stream_addr =
                 reinterpret_cast<uintptr_t>(FlashData.data());
             xip_ctrl_hw->stream_ctr = Words;
-            dma_channel_configure(Channel, &config, dest.get(),
+            dma_channel_configure(Channel, &config, dest,
                                   reinterpret_cast<const void*>(XIP_AUX_BASE),
                                   Words, true);
             dma_channel_wait_for_finish_blocking(Channel);
           });
   dma_channel_unclaim(Channel);
+  std::construct_at(&storage.graphics);
 
   const auto* uncached = reinterpret_cast<const volatile uint32_t*>(
       reinterpret_cast<uintptr_t>(FlashData.data()) - XIP_BASE +

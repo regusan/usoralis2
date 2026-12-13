@@ -4,7 +4,6 @@
 #include "Scene.hpp"
 
 #include <cmath>
-#include <memory>
 
 namespace usoralis::example::bench
 {
@@ -126,7 +125,12 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
   // 大量三角形でもメモリが不足しないよう、256組を上限としてインデックスを再利用する。
   static Vec2 positions[UniqueTriangles * 3];
   static Uv uvs[UniqueTriangles * 3];
-  auto indices = std::make_unique<uint16_t[]>(count * 3);
+  static std::array<uint16_t, 4096 * 3> indices;
+  if (count > indices.size() / 3)
+  {
+    ++skippedCases;
+    return;
+  }
   const unsigned Unique = std::min(count, UniqueTriangles);
   const unsigned Grid = static_cast<unsigned>(std::ceil(std::sqrt(Unique)));
   uint64_t covered = 0;
@@ -174,7 +178,7 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
     indices[i] = static_cast<uint16_t>(i % (Unique * 3));
   }
   Stream streams[] = {SoA("position", positions), SoA("uv", uvs)};
-  const Mesh mesh{streams, std::span(indices.get(), count * 3), Unique * 3};
+  const Mesh mesh{streams, std::span(indices.data(), count * 3), Unique * 3};
   const VertexUniform Vu{0, 2};
   const PixelUniform Pu{1};
   const BoundPixelShader shaders[] = {
@@ -199,7 +203,7 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
       name, parameter, "frames", 1,
       [&]
       {
-        auto& buffer = swap ? secondaryTarget : target;
+        auto& buffer = swap ? SecondaryTarget() : target;
         render(buffer);
         display.Submit(buffer);
         swap = !swap;
@@ -296,7 +300,7 @@ void DrawBunny(Framebuffer& target, float angle, int shader,
                float distance = 3.6f, float offsetX = 0)
 {
   target.pixels.fill({24, 32, 44});
-  depthBuffer.Clear();
+  BenchmarkDepth().Clear();
   RenderBunnyScene(
       angle, positions, normals, indices,
       [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
@@ -328,7 +332,7 @@ void DrawBunny(Framebuffer& target, float angle, int shader,
           default:
             break;
         }
-        Draw(mesh, vs, ps, target, &depthBuffer);
+        Draw(mesh, vs, ps, target, &BenchmarkDepth());
       },
       pitch, distance, offsetX);
 }
@@ -357,7 +361,7 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
   bool swap = false;
   auto draw = [&](bool present)
   {
-    auto& buffer = present && swap ? secondaryTarget : target;
+    auto& buffer = present && swap ? SecondaryTarget() : target;
     DrawBunny(buffer, rotate ? (frame % Cycle) * 10.0f : 0.0f, shader,
               positions, normals, indices);
     ++frame;

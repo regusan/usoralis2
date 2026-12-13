@@ -7,7 +7,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <vector>
+#include <array>
+#include <memory>
 
 namespace usoralis::example::bench
 {
@@ -28,7 +29,10 @@ struct Result
   uint32_t xipAccesses;
 };
 
-inline std::vector<Result> results;
+// 全件をUSBへ出力し、再送用だけ固定容量に保持する。
+inline std::array<Result, 768> results;
+inline size_t resultCount = 0;
+inline unsigned droppedResults = 0;
 inline uint32_t systemHz;
 inline uint32_t spiHz;
 inline uint32_t flashHz;
@@ -37,8 +41,32 @@ inline uint32_t qmiTiming;
 inline bool fullMode = false;
 inline uint64_t benchmarkDeadline = 0;
 inline unsigned skippedCases = 0;
-inline Framebuffer secondaryTarget;
-inline DepthBuffer depthBuffer;
+// CPU計測と描画は排他的。LCD DMA停止後に使用するメンバーを切り替える。
+constexpr unsigned SramWords = 16384;
+struct GraphicsStorage
+{
+  Framebuffer secondaryTarget;
+  DepthBuffer depthBuffer;
+};
+struct CpuStorage
+{
+  std::array<uint32_t, SramWords> source, dest;
+};
+union BenchmarkStorage
+{
+  GraphicsStorage graphics;
+  CpuStorage cpu;
+};
+inline BenchmarkStorage storage{.graphics = {}};
+
+inline Framebuffer& SecondaryTarget()
+{
+  return storage.graphics.secondaryTarget;
+}
+inline DepthBuffer& BenchmarkDepth()
+{
+  return storage.graphics.depthBuffer;
+}
 inline bool stopRequested = false;
 bool PollBenchmarkCommands();
 
@@ -105,9 +133,17 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
     const auto Elapsed = time_us_64() - Start;
     const uint32_t Hits = xip_ctrl_hw->ctr_hit;
     const uint32_t Accesses = xip_ctrl_hw->ctr_acc;
-    results.push_back({name, parameter, unit, repeat, Elapsed, iterations, work,
-                       pixels, vertices, frames, Hits, Accesses});
-    PrintRow(results.back(), "BENCH_SAMPLE,");
+    const Result Row{name, parameter, unit, repeat, Elapsed, iterations,
+                     work, pixels, vertices, frames, Hits, Accesses};
+    if (resultCount < results.size())
+    {
+      results[resultCount++] = Row;
+    }
+    else
+    {
+      ++droppedResults;
+    }
+    PrintRow(Row, "BENCH_SAMPLE,");
     stdio_flush();
   }
 }
@@ -123,14 +159,18 @@ inline void PrintResults()
       static_cast<unsigned long>(hardwareSpiHz),
       static_cast<unsigned long>(qmiTiming), Framebuffer::Width,
       Framebuffer::Height, fullMode ? "full" : "quick", skippedCases);
-  printf("BENCH_BEGIN,1,%u\n", static_cast<unsigned>(results.size()));
+  printf("BENCH_BEGIN,1,%u\n", static_cast<unsigned>(resultCount));
+  if (droppedResults)
+  {
+    printf("BENCH_DROPPED,%u\n", droppedResults);
+  }
   puts(
       "name,parameter,unit,repeat,elapsed_us,iterations,work_per_iteration,"
       "pixels_per_iteration,vertices_per_iteration,frames_per_iteration,"
       "xip_hits,xip_accesses");
-  for (const auto& r : results)
+  for (size_t i = 0; i < resultCount; ++i)
   {
-    PrintRow(r, "");
+    PrintRow(results[i], "");
   }
   puts("BENCH_END");
   stdio_flush();

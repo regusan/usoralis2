@@ -151,6 +151,8 @@ void Display::Submit(const Framebuffer& target)
   channel_config_set_read_increment(&dmaConfig, true);
   channel_config_set_write_increment(&dmaConfig, false);
   channel_config_set_dreq(&dmaConfig, pio_get_dreq(pio, sm, true));
+  pio_interrupt_clear(pio, sm);
+  pio_sm_put_blocking(pio, sm, target.pixels.size() * 16 - 1);
   pio_sm_set_enabled(pio, sm, true);
   dma_channel_configure(channel, &dmaConfig, &pio->txf[sm],
                         target.pixels.data(), target.pixels.size(), true);
@@ -164,14 +166,13 @@ void Display::Wait()
     return;
   }
   dma_channel_wait_for_finish_blocking(channel);
-  // DMA終了はFIFOへの書き込み終了。最後のビットの送信まで待つ。
-  const uint32_t Stall = 1u << (PIO_FDEBUG_TXSTALL_LSB + sm);
-  pio->fdebug = Stall;
-  while (!(pio->fdebug & Stall))
+  // DMA終了後もFIFOに残るビットがあるため、PIOの完了IRQを待つ。
+  while (!pio_interrupt_get(pio, sm))
   {
     tight_loop_contents();
   }
   pio_sm_set_enabled(pio, sm, false);
+  pio_interrupt_clear(pio, sm);
   busy_wait_us_32(1);
   gpio_put(config.cs, true);
   gpio_set_function(config.sck, GPIO_FUNC_SPI);
