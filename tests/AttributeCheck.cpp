@@ -10,27 +10,39 @@ using namespace usoralis;
 using namespace usoralis::example;
 using namespace usoralis::detail;
 // clang-format off
-struct MixedIn {
+/// @brief 補間方式の検証に用いる入力属性。
+struct MixedIn
+{
   [[=Perspective]] Uv uv;
   [[=NoPerspective]] float light;
   [[=Perspective]] float extra;
   [[=Flat]] uint32_t id;
 };
 // clang-format on
-struct CaptureUniform {
+/// @brief 検証用の補間結果の格納先。
+struct CaptureUniform
+{
   std::vector<MixedIn>* samples;
 };
-Color CaptureMain(const MixedIn& in, const CaptureUniform& u) {
+/// @brief 補間結果を検証用バッファに記録する。
+Color CaptureMain(const MixedIn& in, const CaptureUniform& u)
+{
   u.samples->push_back(in);
   return {1, 1, 1};
 }
-struct Point {
+/// @brief 倍精度の検証用座標。
+struct Point
+{
   double x, y;
 };
-double Area(Point a, Point b, Point p) {
+/// @brief 検証用の符号付き面積の2倍を求める。
+double Area(Point a, Point b, Point p)
+{
   return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 }
-int main() {
+/// @brief 実行入口。
+int main()
+{
   std::mt19937 rng(42);
   std::uniform_real_distribution<float> xy(-100, 400), wd(.3f, 4.f),
       attr(-2, 2);
@@ -40,7 +52,8 @@ int main() {
   std::vector<MixedIn> samples;
   const CaptureUniform uniform{&samples};
   const uint16_t indices[] = {0, 1, 2};
-  for (int test = 0; test < 300; ++test) {
+  for (int test = 0; test < 300; ++test)
+  {
     Vec4 clip[3];
     Uv uv[3];
     float light[3], extra[3];
@@ -48,7 +61,8 @@ int main() {
     std::array<Vec2, 3> screen;
     std::array<float, 3> invW;
     std::array<Point, 3> p;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
       const float x = xy(rng), y = xy(rng), w = wd(rng);
       clip[i] = {(x / 160 - 1) * w, (1 - y / 120) * w, 0, w};
       invW[i] = 1.f / clip[i].w;
@@ -61,25 +75,40 @@ int main() {
     }
     const double area = Area(p[0], p[1], p[2]);
     // 極端な退化近傍はカバレッジの量子化と透視除算の不安定性を分離するため除外。
-    if (std::abs(area) < 100) continue;
+    if (std::abs(area) < 100)
+    {
+      continue;
+    }
     CoverageSetup coverage;
-    if (!SetupCoverage(screen, coverage)) std::abort();
+    if (!SetupCoverage(screen, coverage))
+    {
+      std::abort();
+    }
     const Stream vary[] = {SoA("uv", uv), SoA("light", light),
                            SoA("extra", extra), SoA("id", id)};
     const RasterJob job{SoA("clipPosition", clip), vary, indices, &uniform, fb};
     samples.clear();
     RasterKernel<CaptureMain>(job);
     size_t k = 0;
-    WalkScanline2(coverage, [&](int y, int l, int r) {
-      for (int x = l; x < r; ++x) {
-        if (k >= samples.size()) std::abort();
+    WalkScanline2(coverage, [&](int y, int l, int r)
+    {
+      for (int x = l; x < r; ++x)
+      {
+        if (k >= samples.size())
+        {
+          std::abort();
+        }
         const Point q{x + .5, y + .5};
         double b[] = {Area(p[1], p[2], q) / area, Area(p[2], p[0], q) / area,
                       Area(p[0], p[1], q) / area};
         double denom = 0;
-        for (int i = 0; i < 3; ++i) denom += b[i] * invW[i];
+        for (int i = 0; i < 3; ++i)
+        {
+          denom += b[i] * invW[i];
+        }
         double expected[4]{};
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
           const double h = b[i] * invW[i] / denom;
           expected[0] += uv[i].x * h;
           expected[1] += uv[i].y * h;
@@ -88,21 +117,33 @@ int main() {
         }
         const auto s = samples[k++];
         double actual[] = {s.uv.x, s.uv.y, s.light, s.extra};
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 4; ++i)
+        {
           double e = std::abs(actual[i] - expected[i]);
           maxError[i] = std::max(maxError[i], e);
           if (!std::isfinite(e) || e > 0.002 * (1 + std::abs(expected[i])))
+          {
             std::abort();
+          }
         }
-        if (s.id != 31) std::abort();
+        if (s.id != 31)
+        {
+          std::abort();
+        }
       }
     });
-    if (k != samples.size()) std::abort();
+    if (k != samples.size())
+    {
+      std::abort();
+    }
     total += k;
     ++triangles;
   }
   std::cout << "mixed triangles=" << triangles << " samples=" << total
             << " max abs error (u,v,linear,extra)=";
-  for (auto e : maxError) std::cout << e << ' ';
+  for (auto e : maxError)
+  {
+    std::cout << e << ' ';
+  }
   std::cout << "\n";
 }

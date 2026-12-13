@@ -7,7 +7,9 @@
 using namespace usoralis;
 using namespace usoralis::example;
 
-int main() {
+/// @brief 実行入口。
+int main()
+{
   // 同じシェーダーを使える、異なる属性構成のMeshを2個用意
   const Vec2 positionsA[] = {{-0.85f, -0.8f}, {0.85f, -0.8f}, {0, 0.85f}};
   const Vec2 positionsB[] = {
@@ -26,7 +28,8 @@ int main() {
 
   // 実行時に同じ型のMesh/BoundShaderを切り替える
   const char* paths[] = {"mesh_a_uv.bmp", "mesh_a_lit.bmp", "mesh_b_lit.bmp"};
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < 3; ++i)
+  {
     const Mesh& mesh = i == 2 ? meshB : meshA;
     auto pixel = i == 0 ? PixelUv(psUniform) : PixelLit(psUniform);
     Framebuffer target;
@@ -36,12 +39,14 @@ int main() {
     // レンダラーのRGB888をBMPライターの形式に変換する。
     std::vector<Rgb8> pixels;
     pixels.reserve(target.pixels.size());
-    for (const auto& color : target.pixels) {
+    for (const auto& color : target.pixels)
+    {
       pixels.push_back({color.r, color.g, color.b});
     }
     const auto result =
         WriteBmp24(paths[i], pixels, Framebuffer::Width, Framebuffer::Height);
-    if (!result) {
+    if (!result)
+    {
       std::cerr << BmpErrorMessage(result.error()) << '\n';
       return 1;
     }

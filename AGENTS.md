@@ -11,7 +11,8 @@
 ## C++
 
 - C++26を使用する。静的リフレクションにはGCC 16以降と`-freflection`を使用する。
-- 書式は`.clang-format`、静的解析と命名は`.clang-tidy`を正とする。
+- 書式は`.clang-format`（Allman形式、制御文の波括弧を省略しない）、静的解析と命名は`.clang-tidy`を正とする。
+- 型・関数の説明は日本語のDoxygen形式（`@brief`、必要に応じて`@param`、`@return`）で記述する。
 - 公開ヘッダは`.hpp`とし、型や主要機能に対応するファイル名は`CamelCase`とする。
 - namespaceは`lower_case`、型と関数は`CamelCase`、変数と引数は`camelBack`とする。
 

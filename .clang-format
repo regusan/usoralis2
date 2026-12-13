@@ -3,4 +3,12 @@ Language: Cpp
 BasedOnStyle: Google
 Standard: Latest
 IncludeBlocks: Preserve
+BreakBeforeBraces: Allman
+AllowShortBlocksOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortLambdasOnASingleLine: None
+AllowShortEnumsOnASingleLine: false
+InsertBraces: true
 ...

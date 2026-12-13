@@ -8,60 +8,102 @@
 #include <string_view>
 #include "detail/Types.hpp"
 
-namespace usoralis {
+namespace usoralis
+{
 
-// サンプルで必要な最小限のベクトル型。
-struct Vec2 {
+/// @brief 2成分の浮動小数点ベクトル。
+struct Vec2
+{
   float x, y;
 };
-struct Vec4 {
+/// @brief 4成分の浮動小数点ベクトル。
+struct Vec4
+{
   float x, y, z, w;
 };
-inline Vec2 operator+(Vec2 a, Vec2 b) { return {a.x + b.x, a.y + b.y}; }
-inline Vec2 operator*(Vec2 a, float b) { return {a.x * b, a.y * b}; }
+/// @brief ベクトルを成分ごとに加算する。
+/// @param a 左辺。
+/// @param b 右辺。
+/// @return 加算結果。
+inline Vec2 operator+(Vec2 a, Vec2 b)
+{
+  return {a.x + b.x, a.y + b.y};
+}
+/// @brief ベクトルの各成分にスカラーを乗算する。
+/// @param a ベクトル。
+/// @param b スカラー。
+/// @return 乗算結果。
+inline Vec2 operator*(Vec2 a, float b)
+{
+  return {a.x * b, a.y * b};
+}
 
-// PixelInのメンバー単位で指定する補間方式。
-// Perspective: 透視補正あり / NoPerspective: 画面空間で線形 / Flat:
-// 第1頂点の値。
-enum class Interpolation { Perspective, NoPerspective, Flat };
+/// @brief ピクセル入力属性の補間方式。
+enum class Interpolation
+{
+  Perspective,    ///< 透視補正付き補間。
+  NoPerspective,  ///< 画面空間での線形補間。
+  Flat            ///< 第1頂点の値を使用。
+};
 using enum Interpolation;
 
-// ユーザーが扱うSoAビュー。属性のメタデータは内部型に隠す。
+/// @brief 属性のメタデータを保持する非所有SoAビュー。
 using Stream = detail::Stream;
-// 頂点型をテンプレート引数に持たないMesh。属性の種類や順序が異なっても同じ型。
-// 頂点・インデックス・属性配列の実体は呼び出し側が描画完了まで保持する。
-struct Mesh {
-  std::span<const Stream> attributes;
-  std::span<const uint16_t> indices;
-  size_t vertexCount;
+/// @brief 頂点属性とインデックスを参照する非所有メッシュ。
+/// @note 頂点・インデックス・属性配列の実体はDraw完了まで保持する。
+struct Mesh
+{
+  std::span<const Stream> attributes;  ///< 頂点属性のSoAビュー。
+  std::span<const uint16_t> indices;  ///< 三角形のインデックス列。
+  size_t vertexCount;  ///< 頂点数。
 };
 
-// 画面出力用のRGB888。
-struct Color {
+/// @brief RGB888の出力色。
+struct Color
+{
   uint8_t r, g, b;
 };
 
-// Host検証用の固定サイズのフレームバッファ。
-struct Framebuffer {
+/// @brief 固定解像度のフレームバッファ。
+struct Framebuffer
+{
   static constexpr int Width = 320, Height = 240;
   std::array<Color, Width * Height> pixels{};
 };
 
-// Uniformの実体はDrawが完了するまで呼び出し側が保持する。
+/// @brief Uniformを束縛した頂点シェーダー。
+/// @note Uniformの実体はDraw完了まで保持する。
 using BoundVertexShader = detail::BoundShader<detail::VertexDesc>;
+/// @brief Uniformを束縛したピクセルシェーダー。
+/// @note Uniformの実体はDraw完了まで保持する。
 using BoundPixelShader = detail::BoundShader<detail::PixelDesc>;
 
-// 頂点配列をコピーせず、SoAビューを生成する。
+/// @brief 属性配列から非所有のSoAビューを生成する。
+/// @tparam T 属性の型。
+/// @tparam N 属性の要素数。
+/// @param name 属性名。
+/// @param data 頂点ごとの属性配列。
+/// @return 元の配列を参照するストリーム。
 template <detail::AttributeValue T, size_t N>
 Stream SoA(std::string_view name, const T (&data)[N]);
 
-// シェーダーの型解析・専用カーネル生成はコンパイル時に行う。
+/// @brief 頂点シェーダーの記述子と専用カーネルを生成する。
+/// @tparam Main 頂点シェーダー関数。
+/// @return Uniformを束縛可能な頂点シェーダー。
 template <auto Main>
 constexpr auto MakeVertexShader();
+/// @brief ピクセルシェーダーの記述子と専用カーネルを生成する。
+/// @tparam Main ピクセルシェーダー関数。
+/// @return Uniformを束縛可能なピクセルシェーダー。
 template <auto Main>
 constexpr auto MakePixelShader();
 
-// 動的リンクと描画制御。実装はRenderer.cppに置く。
+/// @brief メッシュとシェーダーを動的にリンクして描画する。
+/// @param mesh 描画対象のメッシュ。
+/// @param vs Uniformを束縛済みの頂点シェーダー。
+/// @param ps Uniformを束縛済みのピクセルシェーダー。
+/// @param target 描画先。
+/// @throws std::runtime_error 属性やインデックスが不正な場合。
 void Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
           Framebuffer& target);
 

@@ -8,7 +8,8 @@
 #include <iostream>
 #include <random>
 #include <vector>
-namespace usoralis::detail {
+namespace usoralis::detail
+{
 #include "Barycentric.inl"
 #include "Reference.inl"
 }  // namespace usoralis::detail
@@ -17,55 +18,88 @@ using namespace usoralis;
 using namespace usoralis::example;
 using namespace usoralis::detail;
 // clang-format off
-struct FlatIn {
+/// @brief Flat補間だけを使用する入力。
+struct FlatIn
+{
   [[=Flat]] uint32_t id;
 };
 // clang-format on
-Color FlatMain(const FlatIn& in, const PixelUniform&) {
+/// @brief Flat属性を色に変換する。
+Color FlatMain(const FlatIn& in, const PixelUniform&)
+{
   return {uint8_t(in.id), 0, 0};
 }
 using Tri = std::array<Vec2, 3>;
 using Mask = std::array<uint8_t, Framebuffer::Width * Framebuffer::Height>;
-void CheckCoverage() {
+/// @brief 整数走査のカバレッジを参照実装と比較する。
+void CheckCoverage()
+{
   std::mt19937 rng(42);
   std::uniform_int_distribution<int> d(-512, 8192);
   Mask a{}, b{}, ref{};
   int count = 0;
-  auto mark = [](Mask& m, int y, int l, int r) {
-    for (int x = l; x < r; ++x) m[y * 320 + x]++;
+  auto mark = [](Mask& m, int y, int l, int r)
+  {
+    for (int x = l; x < r; ++x)
+    {
+      m[y * 320 + x]++;
+    }
   };
-  auto test = [&](Tri p) {
+  auto test = [&](Tri p)
+  {
     CoverageSetup s;
-    if (!SetupCoverage(p, s)) std::abort();
+    if (!SetupCoverage(p, s))
+    {
+      std::abort();
+    }
     a.fill(0);
     b.fill(0);
     ref.fill(0);
-    WalkScanline(s, [&](int y, int l, int r) { mark(a, y, l, r); });
-    WalkScanline2(s, [&](int y, int l, int r) { mark(b, y, l, r); });
+    WalkScanline(s, [&](int y, int l, int r)
+    {
+      mark(a, y, l, r);
+    });
+    WalkScanline2(s, [&](int y, int l, int r)
+    {
+      mark(b, y, l, r);
+    });
     for (int y = s.box.y0; y < s.box.y1; ++y)
-      for (int x = s.box.x0; x < s.box.x1; ++x) {
+    {
+      for (int x = s.box.x0; x < s.box.x1; ++x)
+      {
         bool in = true;
         for (auto e : s.edge)
+        {
           in &= int64_t(e.a) * x + int64_t(e.b) * y + e.c >= 0;
+        }
         ref[y * 320 + x] = in;
       }
-    if (a != b || a != ref) {
+    }
+    if (a != b || a != ref)
+    {
       std::cerr << "coverage mismatch\n";
       std::abort();
     }
     ++count;
   };
-  for (int k = 0; k < 2000; ++k) {
+  for (int k = 0; k < 2000; ++k)
+  {
     Tri p;
-    for (auto& v : p) v = {d(rng) / 16.f, d(rng) / 16.f};
+    for (auto& v : p)
+    {
+      v = {d(rng) / 16.f, d(rng) / 16.f};
+    }
     test(p);
   }
-  for (int k = 0; k < 10000; ++k) {
+  for (int k = 0; k < 10000; ++k)
+  {
     Tri p;
     int x = d(rng) / 2, y = d(rng) / 3;
     for (auto& v : p)
+    {
       v = {(x + int(rng() % 81) - 40) / 16.f,
            (y + int(rng() % 81) - 40) / 16.f};
+    }
     test(p);
   }
   test({Vec2{0, 0}, Vec2{320, 0}, Vec2{0, 240}});
@@ -77,50 +111,73 @@ void CheckCoverage() {
   a.fill(0);
   for (Tri p :
        {Tri{Vec2{10.5f, 10.5f}, Vec2{30.5f, 10.5f}, Vec2{30.5f, 30.5f}},
-        Tri{Vec2{10.5f, 10.5f}, Vec2{30.5f, 30.5f}, Vec2{10.5f, 30.5f}}}) {
+        Tri{Vec2{10.5f, 10.5f}, Vec2{30.5f, 30.5f}, Vec2{10.5f, 30.5f}}})
+  {
     CoverageSetup s;
     SetupCoverage(p, s);
-    WalkScanline2(s, [&](int y, int l, int r) { mark(a, y, l, r); });
+    WalkScanline2(s, [&](int y, int l, int r)
+    {
+      mark(a, y, l, r);
+    });
   }
   for (int y = 0; y < 240; ++y)
+  {
     for (int x = 0; x < 320; ++x)
+    {
       if (a[y * 320 + x] != (x >= 10 && x < 30 && y >= 10 && y < 30))
+      {
         std::abort();
+      }
+    }
+  }
   std::cerr << "coverage: " << count
             << " triangles + shared-edge rectangle OK\n";
 }
-struct Scene {
+/// @brief ベンチマーク用の三角形シーン。
+struct Scene
+{
   const char* name;
   std::vector<Tri> triangles;
 };
-std::vector<Scene> Scenes() {
+/// @brief 計測対象のシーンを生成する。
+std::vector<Scene> Scenes()
+{
   std::vector<Scene> scenes{
       {"large", {{Vec2{24, 20}, Vec2{290, 212}, Vec2{42, 225}}}},
       {"thin", {{Vec2{10, 10}, Vec2{310, 230}, Vec2{296, 230}}}},
       {"wide", {{Vec2{5, 100}, Vec2{315, 108}, Vec2{16, 120}}}},
       {"small64", {}}};
   for (int y = 0; y < 8; ++y)
-    for (int x = 0; x < 8; ++x) {
+  {
+    for (int x = 0; x < 8; ++x)
+    {
       float a = 7 + x * 38, b = 5 + y * 29;
       scenes.back().triangles.push_back(
           {Vec2{a, b}, Vec2{a + 10, b + 1}, Vec2{a + 2, b + 9}});
     }
+  }
   return scenes;
 }
 using Kernel = void (*)(const RasterJob&);
-static double CpuNow() {
+/// @brief 計測用のCPU時刻をナノ秒単位で取得する。
+static double CpuNow()
+{
   timespec t{};
   clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
   return double(t.tv_sec) * 1e9 + t.tv_nsec;
 }
 static constexpr const char* Names[] = {"initial", "barycentric",
                                         "incremental"};
+/// @brief 描画処理を繰り返して実行時間を計測する。
 template <class Run>
 void Measure(const Scene& scene, const char* shader, const char* phase,
-             size_t pixels, Run run) {
+             size_t pixels, Run run)
+{
   std::array<std::array<double, 7>, 3> times{};
   for (int rep = 0; rep < 7; ++rep)
-    for (int j = 0; j < 3; ++j) {
+  {
+    for (int j = 0; j < 3; ++j)
+    {
       int k = (j + rep) % 3;
       run(k);
       auto start = CpuNow();
@@ -128,11 +185,16 @@ void Measure(const Scene& scene, const char* shader, const char* phase,
       auto end = CpuNow();
       int n = std::clamp(int(10000000 / std::max(end - start, 1.0)), 2, 100000);
       start = CpuNow();
-      for (int i = 0; i < n; ++i) run(k);
+      for (int i = 0; i < n; ++i)
+      {
+        run(k);
+      }
       end = CpuNow();
       times[k][rep] = (end - start) / n;
     }
-  for (int k = 0; k < 3; ++k) {
+  }
+  for (int k = 0; k < 3; ++k)
+  {
     auto& v = times[k];
     std::sort(v.begin(), v.end());
     std::cout << phase << ',' << scene.name << ',' << shader << ',' << Names[k]
@@ -142,29 +204,40 @@ void Measure(const Scene& scene, const char* shader, const char* phase,
   }
   std::cout.flush();
 }
-static bool Diff(Color a, Color b) {
+/// @brief 2つの色が異なるかを判定する。
+static bool Diff(Color a, Color b)
+{
   return a.r != b.r || a.g != b.g || a.b != b.b;
 }
-static bool Drawn(Color a) { return a.r || a.g || a.b; }
+/// @brief 描画済みの色かどうかを判定する。
+static bool Drawn(Color a)
+{
+  return a.r || a.g || a.b;
+}
+/// @brief シェーダーとラスタ方式ごとの性能を比較する。
 template <auto F>
 void Bench(const Scene& scene, const char* name,
            std::span<const Stream> varying, const Stream& pos,
-           std::span<const uint16_t> indices, const Mesh& mesh) {
+           std::span<const uint16_t> indices, const Mesh& mesh)
+{
   const Kernel kernels[] = {&RasterInitialKernel<F>,
                             &RasterBarycentricKernel<F>, &RasterKernel<F>};
   PixelUniform u{1};
   Framebuffer target{};
   RasterJob job{pos, varying, indices, &u, target};
-  auto verify = [&](const char* phase, auto run) {
+  auto verify = [&](const char* phase, auto run)
+  {
     std::array<Framebuffer, 3> outputs;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
       target.pixels.fill({0, 0, 0});
       run(k);
       outputs[k] = target;
     }
     size_t pixels = 0, oldPixels = 0, oldMask = 0, oldRgb = 0, newRgb = 0,
            newMask = 0;
-    for (size_t i = 0; i < target.pixels.size(); ++i) {
+    for (size_t i = 0; i < target.pixels.size(); ++i)
+    {
       auto a = outputs[0].pixels[i], b = outputs[1].pixels[i],
            c = outputs[2].pixels[i];
       pixels += Drawn(c);
@@ -175,14 +248,17 @@ void Bench(const Scene& scene, const char* name,
       newMask += Drawn(b) != Drawn(c);
     }
     if (newMask)
-      std::abort();  // このベンチマークの色は非黒なのでカバレッジを比較できる。
+    {
+      std::abort();
+    }  // このベンチマークの色は非黒なのでカバレッジを比較できる。
     std::cerr << phase << ',' << scene.name << ',' << name
               << ",old_pixels=" << oldPixels << ",new_pixels=" << pixels
               << ",mask_diff=" << oldMask << ",rgb_diff=" << oldRgb
               << ",incremental_rgb_diff=" << newRgb << '\n';
     return pixels;
   };
-  auto raster = [&](int k) {
+  auto raster = [&](int k)
+  {
     kernels[k](job);
     asm volatile("" : : "g"(&target) : "memory");
   };
@@ -191,7 +267,8 @@ void Bench(const Scene& scene, const char* name,
   // Draw全体は元のVertexMainを使い、3方式とも同一のMesh/Uniform/VSを使用。
   const VertexUniform vu{0, 2};
   constexpr auto pixel = MakePixelShader<F>();
-  auto draw = [&](int k) {
+  auto draw = [&](int k)
+  {
     auto ps = pixel(u);
     ps.shader.execute = kernels[k];
     Draw(mesh, Vertex(vu), ps, target);
@@ -200,12 +277,18 @@ void Bench(const Scene& scene, const char* name,
   n = verify("draw", draw);
   Measure(scene, name, "draw", n, draw);
 }
-int main(int argc, char**) {
+/// @brief 実行入口。
+int main(int argc, char**)
+{
   CheckCoverage();
-  if (argc > 1) return 0;
+  if (argc > 1)
+  {
+    return 0;
+  }
   std::cout << "phase,scene,shader,mode,triangles,covered_pixels,median_ns,min_"
                "ns,max_ns\n";
-  for (auto& scene : Scenes()) {
+  for (auto& scene : Scenes())
+  {
     std::vector<Vec4> clip;
     std::vector<Vec2> positions;
     std::vector<Uv> uv;
@@ -213,7 +296,9 @@ int main(int argc, char**) {
     std::vector<uint32_t> id;
     std::vector<uint16_t> indices;
     for (auto& tri : scene.triangles)
-      for (int i = 0; i < 3; ++i) {
+    {
+      for (int i = 0; i < 3; ++i)
+      {
         auto p = tri[i];
         float w = 1 + i * .37f;
         indices.push_back(clip.size());
@@ -223,7 +308,9 @@ int main(int argc, char**) {
         light.push_back(.2f + i * .25f);
         id.push_back(2);
       }
-    auto stream = []<class T>(const char* n, const std::vector<T>& v) {
+    }
+    auto stream = []<class T>(const char* n, const std::vector<T>& v)
+    {
       return Stream{DescribeField<T>(n),
                     reinterpret_cast<const std::byte*>(v.data()), v.size()};
     };

@@ -7,29 +7,35 @@
 #include <string_view>
 #include <type_traits>
 
-namespace usoralis {
+namespace usoralis
+{
 struct Framebuffer;
 }
 
-namespace usoralis::detail {
+namespace usoralis::detail
+{
 
-// 型ごとに異なるオブジェクトのアドレスをIDとして使う。
-// 同一プログラム内でのみ有効。アセットへの永続化には使用しない。
+/// @brief 型ごとに異なるオブジェクトのアドレスをIDとして使う。
+/// @note 同一プログラム内でのみ有効。アセットへの永続化には使用しない。
 using TypeId = const void*;
 template <class T>
 inline constexpr char TypeTag = 0;
+/// @brief 型固有のプログラム内IDを取得する。
 template <class T>
-constexpr TypeId TypeOf() {
+constexpr TypeId TypeOf()
+{
   return &TypeTag<std::remove_cvref_t<T>>;
 }
 
-// 属性は値としてコピーできる型に限定する。型の事前登録は不要。
+/// @brief 値としてコピーできる属性型。型の事前登録は不要。
 template <class T>
 concept AttributeValue =
     std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> &&
     std::is_copy_assignable_v<T>;
 
-struct AttributeDesc {
+/// @brief 属性照合に用いる記述子。
+struct AttributeDesc
+{
   std::string_view name;
   uint32_t hash;
   TypeId type;
@@ -40,7 +46,9 @@ struct AttributeDesc {
 // ---- 非テンプレートのMeshと動的リンク ----
 // 1属性分の密なSoAビュー。要素間隔はdesc.sizeに等しい。
 // dataはオブジェクト表現への参照。元の配列の要素数も保持する。
-struct Stream {
+/// @brief 単一の密なSoA属性配列を参照する。
+struct Stream
+{
   AttributeDesc desc;
   const std::byte* data;
   size_t count;
@@ -49,7 +57,9 @@ struct Stream {
 // ---- カーネルの境界（型消去） ----
 // 頂点カーネルに渡す共通の実行情報。ユーザー型への依存はカーネル内に閉じ込める。
 // outputはVS出力の宣言順。未使用属性のポインタはnullptrとする。
-struct VertexJob {
+/// @brief 頂点カーネルの実行情報。
+struct VertexJob
+{
   std::span<const Stream> input;
   std::span<std::byte* const> output;
   size_t count;
@@ -59,7 +69,9 @@ struct VertexJob {
 
 // ラスタカーネルに渡す共通の実行情報。
 // positionは必須のクリップ座標、varyingはPS入力順に照合済みの属性。
-struct RasterJob {
+/// @brief ラスタカーネルの実行情報。
+struct RasterJob
+{
   Stream position;
   std::span<const Stream> varying;
   std::span<const uint16_t> indices;
@@ -67,26 +79,40 @@ struct RasterJob {
   Framebuffer& target;
 };
 // VSの入出力インターフェースと専用頂点カーネルの入口。
-struct VertexDesc {
+/// @brief 頂点シェーダーのインターフェースと実行入口。
+struct VertexDesc
+{
   std::span<const AttributeDesc> input, output;
   void (*execute)(const VertexJob&);
 };
 // PSの入力インターフェースと専用ラスタカーネルの入口。
-struct PixelDesc {
+/// @brief ピクセルシェーダーのインターフェースと実行入口。
+struct PixelDesc
+{
   std::span<const AttributeDesc> input;
   void (*execute)(const RasterJob&);
 };
 // Uniformを束縛した型消去済みシェーダー。Uniformの実体はコピーしない。
+/// @brief Uniformを参照として束縛したシェーダー。
 template <class Desc>
-struct BoundShader {
+struct BoundShader
+{
   Desc shader;
   const void* uniform;
 };
 // 型付きの登録済みシェーダー。operator()は実行せずUniformの参照を束縛する。
+/// @brief Uniformの型を保持する登録済みシェーダー。
 template <class Desc, class U>
-struct Shader {
+struct Shader
+{
   Desc desc;
-  auto operator()(const U& u) const { return BoundShader<Desc>{desc, &u}; }
+  /// @brief Uniformをコピーせず参照として束縛する。
+  /// @param u Uniformの実体。
+  /// @return 束縛済みシェーダー。
+  auto operator()(const U& u) const
+  {
+    return BoundShader<Desc>{desc, &u};
+  }
 };
 
 }  // namespace usoralis::detail
