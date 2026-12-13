@@ -23,6 +23,7 @@ struct Result
   uint64_t work;
   uint64_t pixels;
   uint64_t vertices;
+  uint32_t frames;
   uint32_t xipHits;
   uint32_t xipAccesses;
 };
@@ -34,7 +35,8 @@ inline uint32_t spiHz;
 // workは1回の呼び出し当たりの演算数、バイト数、またはフレーム数。
 template <class F>
 void Measure(const char* name, int parameter, const char* unit, uint64_t work,
-             F run, uint64_t pixels = 0, uint64_t vertices = 0)
+             F run, uint64_t pixels = 0, uint64_t vertices = 0,
+             uint32_t frames = 0)
 {
   printf("BENCH_CASE,%s,%d\n", name, parameter);
   stdio_flush();
@@ -58,7 +60,7 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
     const uint32_t Hits = xip_ctrl_hw->ctr_hit;
     const uint32_t Accesses = xip_ctrl_hw->ctr_acc;
     results.push_back({name, parameter, unit, repeat, Elapsed, iterations, work,
-                       pixels, vertices, Hits, Accesses});
+                       pixels, vertices, frames, Hits, Accesses});
   }
 }
 
@@ -68,19 +70,21 @@ inline void PrintResults()
          static_cast<unsigned long>(systemHz),
          static_cast<unsigned long>(spiHz), Framebuffer::Width,
          Framebuffer::Height);
-  puts("BENCH_BEGIN,1");
+  printf("BENCH_BEGIN,1,%u\n", static_cast<unsigned>(results.size()));
   puts(
       "name,parameter,unit,repeat,elapsed_us,iterations,work_per_iteration,"
-      "pixels_per_iteration,vertices_per_iteration,xip_hits,xip_accesses");
+      "pixels_per_iteration,vertices_per_iteration,frames_per_iteration,"
+      "xip_hits,xip_accesses");
   for (const auto& r : results)
   {
-    printf("%s,%d,%s,%d,%llu,%llu,%llu,%llu,%llu,%lu,%lu\n", r.name,
+    printf("%s,%d,%s,%d,%llu,%llu,%llu,%llu,%llu,%lu,%lu,%lu\n", r.name,
            r.parameter, r.unit, r.repeat,
            static_cast<unsigned long long>(r.elapsedUs),
            static_cast<unsigned long long>(r.iterations),
            static_cast<unsigned long long>(r.work),
            static_cast<unsigned long long>(r.pixels),
            static_cast<unsigned long long>(r.vertices),
+           static_cast<unsigned long>(r.frames),
            static_cast<unsigned long>(r.xipHits),
            static_cast<unsigned long>(r.xipAccesses));
   }

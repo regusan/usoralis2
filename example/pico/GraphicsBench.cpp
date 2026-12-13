@@ -170,7 +170,8 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
          Unique * 3, static_cast<unsigned long long>(covered));
   draw();
   display.Present(target);
-  Measure(name, parameter, "triangles", count, draw, covered, Unique * 3);
+  Measure(name, parameter, "triangles", count, draw, covered, Unique * 3,
+          1);
   Measure(
       name, parameter, "frames", 1,
       [&]
@@ -178,7 +179,7 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
         draw();
         display.Present(target);
       },
-      covered, Unique * 3);
+      covered, Unique * 3, 1);
 }
 
 Color BunnyUnlit(const Empty&, const BunnyPixelUniform&)
@@ -330,14 +331,14 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
       {
         draw(false);
       },
-      0, V * Frames);
+      0, V * Frames, Frames);
   Measure(
       name, parameter, "frames", Frames,
       [&]
       {
         draw(true);
       },
-      0, V * Frames);
+      0, V * Frames, Frames);
 }
 
 }  // namespace

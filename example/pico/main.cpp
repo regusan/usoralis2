@@ -19,7 +19,10 @@ int main()
   static Framebuffer target;
   bench::systemHz = clock_get_hz(clk_sys);
   bench::spiHz = spi_get_baudrate(BoardDisplayConfig().spi);
-  bench::results.reserve(512);
+  bench::results.reserve(768);
+  // 基礎性能測定中もLCDの動作を目視確認できるようにする。
+  target.pixels.fill({12, 30, 56});
+  display.Present(target);
   bench::RunCpuMemory();
   bench::RunDisplay(display, target);
   bench::RunGraphics(display, target);
