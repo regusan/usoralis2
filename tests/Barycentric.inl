@@ -8,7 +8,7 @@ void RasterBarycentricKernel(const RasterJob& job)
   for (size_t t = 0; t < job.indices.size(); t += 3)
   {
     std::array<Vec2, 3> p, screen;
-    std::array<float, 3> invW;
+    std::array<float, 3> invW, ndcZ;
     std::array<In, 3> values;
     bool valid = true;
     for (int i = 0; i < 3; ++i)
@@ -22,6 +22,7 @@ void RasterBarycentricKernel(const RasterJob& job)
         break;
       }
       invW[i] = 1.0f / Clip.w;
+      ndcZ[i] = Clip.z * invW[i];
       p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
       screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
                    (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
@@ -41,7 +42,7 @@ void RasterBarycentricKernel(const RasterJob& job)
     CoverageSetup coverage;
     if (!SetupCoverage(screen, coverage))
     {
-      RasterLegacyTriangle<Main>(job, p, invW, values, uniform);
+      RasterLegacyTriangle<Main>(job, p, invW, ndcZ, values, uniform);
       continue;
     }
     if (coverage.box.x0 >= coverage.box.x1 ||
