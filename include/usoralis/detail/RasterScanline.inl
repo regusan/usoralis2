@@ -444,8 +444,8 @@ In ClipAttributes(const In& a, const In& b, const In& flat, float t,
 /// @brief クリップ座標の辺上の点を生成する。
 inline Vec4 ClipLerp(Vec4 a, Vec4 b, float t)
 {
-  return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
-          a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t};
+  return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t,
+          a.w + (b.w - a.w) * t};
 }
 
 /// @brief 近面処理後の三角形を描画する。
@@ -479,8 +479,7 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
     RasterLegacyTriangle<Main>(job, p, invW, ndcZ, values, uniform);
     return;
   }
-  if (coverage.box.x0 >= coverage.box.x1 ||
-      coverage.box.y0 >= coverage.box.y1)
+  if (coverage.box.x0 >= coverage.box.x1 || coverage.box.y0 >= coverage.box.y1)
   {
     return;
   }
@@ -510,9 +509,8 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
     auto value = StartAttributes(Planes, Px, Py);
     const auto Dx = Planes.dx;
     auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
-    auto* depth = job.depth
-                      ? &job.depth->values[y * Framebuffer::Width + left]
-                      : nullptr;
+    auto* depth =
+        job.depth ? &job.depth->values[y * Framebuffer::Width + left] : nullptr;
     float z = ndcZ[2] + ZDx * Px + ZDy * Py;
     auto pass = [&]
     {
@@ -598,8 +596,8 @@ void RasterKernel(const RasterJob& job)
       if (A)
       {
         positions[count] = clip[i];
-        attributes[count++] = ClipAttributes(values[i], values[i], values[0],
-                                             0.0f, 0.0f);
+        attributes[count++] =
+            ClipAttributes(values[i], values[i], values[0], 0.0f, 0.0f);
       }
       if (A != B)
       {
@@ -614,14 +612,15 @@ void RasterKernel(const RasterJob& job)
         // NoPerspectiveは画面空間の辺上の位置で補間する。
         const float ScreenT = T * clip[J].w / p.w;
         positions[count] = p;
-        attributes[count++] = ClipAttributes(values[i], values[J], values[0],
-                                             T, ScreenT);
+        attributes[count++] =
+            ClipAttributes(values[i], values[J], values[0], T, ScreenT);
       }
     }
     for (size_t i = 1; i + 1 < count; ++i)
     {
       const std::array<Vec4, 3> P{positions[0], positions[i], positions[i + 1]};
-      const std::array<In, 3> V{attributes[0], attributes[i], attributes[i + 1]};
+      const std::array<In, 3> V{attributes[0], attributes[i],
+                                attributes[i + 1]};
       RasterTriangle<Main>(job, P, V, uniform);
     }
   }
