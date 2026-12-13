@@ -32,7 +32,8 @@ TriOut TriVertex(const VertexIn& in, const VertexUniform&)
 {
   const float W = 1 + in.uv.y * 0.5f;
   return {{in.position.x * W, in.position.y * W, 0, W},
-          in.uv.x, in.uv,
+          in.uv.x,
+          in.uv,
           glm::vec4(in.uv.x, in.uv.y, 0.5f, 0.25f),
           glm::vec4(in.uv.y, in.uv.x, 0.25f, 0.5f)};
 }
@@ -124,8 +125,8 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
       x = 0;
     }
     std::array<Vec2, 3> screen{{{x - width / 2, y - height / 2},
-                               {x + width / 2, y - height / 2},
-                               {x - width / 2, y + height / 2}}};
+                                {x + width / 2, y - height / 2},
+                                {x - width / 2, y + height / 2}}};
     if (shape == 3)
     {
       screen[2] = screen[1];
@@ -141,7 +142,8 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
     uint64_t pixels = 0;
     if (detail::SetupCoverage(screen, setup))
     {
-      detail::WalkScanline2(setup, [&](int, int left, int right)
+      detail::WalkScanline2(setup,
+                            [&](int, int left, int right)
                             {
                               pixels += right - left;
                             });
@@ -169,11 +171,14 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
   draw();
   display.Present(target);
   Measure(name, parameter, "triangles", count, draw, covered, Unique * 3);
-  Measure(name, parameter, "frames", 1, [&]
-          {
-            draw();
-            display.Present(target);
-          }, covered, Unique * 3);
+  Measure(
+      name, parameter, "frames", 1,
+      [&]
+      {
+        draw();
+        display.Present(target);
+      },
+      covered, Unique * 3);
 }
 
 Color BunnyUnlit(const Empty&, const BunnyPixelUniform&)
@@ -202,20 +207,20 @@ Color BunnyPbr(const BunnyPixelIn& in, const BunnyPixelUniform& u)
   constexpr float Alpha2 = 0.0625f;
   const float Denom = Nh * Nh * (Alpha2 - 1) + 1;
   const float D = Alpha2 / (3.14159265f * Denom * Denom);
-  const float G = Nl / (Nl * 0.875f + 0.125f) *
-                  Nv / (Nv * 0.875f + 0.125f);
+  const float G = Nl / (Nl * 0.875f + 0.125f) * Nv / (Nv * 0.875f + 0.125f);
   const float F = 0.04f + 0.96f * std::pow(1 - Vh, 5.0f);
-  return Gray(0.04f + Nl * (0.6f / 3.14159265f +
-                            D * G * F / (4 * Nv * Nl + 0.001f)));
+  return Gray(0.04f +
+              Nl * (0.6f / 3.14159265f + D * G * F / (4 * Nv * Nl + 0.001f)));
 }
 
 Color BunnyMatcap(const BunnyPixelIn& in, const BunnyPixelUniform&)
 {
   // テクスチャを使わない手続き的なMatCap風の比較用シェーダー。
   const auto N = glm::normalize(in.normal);
-  return {static_cast<uint8_t>(std::clamp(N.x * 0.5f + 0.5f, 0.0f, 1.0f) * 255),
-          static_cast<uint8_t>(std::clamp(N.y * 0.5f + 0.5f, 0.0f, 1.0f) * 255),
-          static_cast<uint8_t>(std::clamp(N.z * 0.5f + 0.5f, 0.0f, 1.0f) * 255)};
+  return {
+      static_cast<uint8_t>(std::clamp(N.x * 0.5f + 0.5f, 0.0f, 1.0f) * 255),
+      static_cast<uint8_t>(std::clamp(N.y * 0.5f + 0.5f, 0.0f, 1.0f) * 255),
+      static_cast<uint8_t>(std::clamp(N.z * 0.5f + 0.5f, 0.0f, 1.0f) * 255)};
 }
 
 struct VertexLitOut
@@ -264,23 +269,39 @@ void DrawBunny(Framebuffer& target, float angle, int shader,
                const uint16_t (&indices)[I])
 {
   target.pixels.fill({24, 32, 44});
-  RenderBunnyScene(angle, positions, normals, indices,
-                   [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
-                   {
-                     const auto& vu = *static_cast<const BunnyVertexUniform*>(vs.uniform);
-                     const auto& pu = *static_cast<const BunnyPixelUniform*>(ps.uniform);
-                     switch (shader)
-                     {
-                       case 0: ps = BunnyUnlitPs(pu); break;
-                       case 1: vs = BunnyVertexLambertVs(vu); ps = BunnyVertexPs(pu); break;
-                       case 3: vs = BunnyVertexPhongVs(vu); ps = BunnyVertexPs(pu); break;
-                       case 4: ps = BunnyPhongPs(pu); break;
-                       case 5: ps = BunnyPbrPs(pu); break;
-                       case 6: ps = BunnyMatcapPs(pu); break;
-                       default: break;
-                     }
-                     Draw(mesh, vs, ps, target);
-                   });
+  RenderBunnyScene(
+      angle, positions, normals, indices,
+      [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
+      {
+        const auto& vu = *static_cast<const BunnyVertexUniform*>(vs.uniform);
+        const auto& pu = *static_cast<const BunnyPixelUniform*>(ps.uniform);
+        switch (shader)
+        {
+          case 0:
+            ps = BunnyUnlitPs(pu);
+            break;
+          case 1:
+            vs = BunnyVertexLambertVs(vu);
+            ps = BunnyVertexPs(pu);
+            break;
+          case 3:
+            vs = BunnyVertexPhongVs(vu);
+            ps = BunnyVertexPs(pu);
+            break;
+          case 4:
+            ps = BunnyPhongPs(pu);
+            break;
+          case 5:
+            ps = BunnyPbrPs(pu);
+            break;
+          case 6:
+            ps = BunnyMatcapPs(pu);
+            break;
+          default:
+            break;
+        }
+        Draw(mesh, vs, ps, target);
+      });
 }
 
 template <size_t V, size_t I>
@@ -303,14 +324,20 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
     }
   };
   draw(true);
-  Measure(name, parameter, "triangles", I / 3 * Frames, [&]
-          {
-            draw(false);
-          }, 0, V * Frames);
-  Measure(name, parameter, "frames", Frames, [&]
-          {
-            draw(true);
-          }, 0, V * Frames);
+  Measure(
+      name, parameter, "triangles", I / 3 * Frames,
+      [&]
+      {
+        draw(false);
+      },
+      0, V * Frames);
+  Measure(
+      name, parameter, "frames", Frames,
+      [&]
+      {
+        draw(true);
+      },
+      0, V * Frames);
 }
 
 }  // namespace
@@ -328,7 +355,8 @@ void RunGraphics(pico::Display& display, Framebuffer& target)
   for (int count : {1, 4, 16, 64, 256})
   {
     const float Side = 128 / std::sqrt(static_cast<float>(count));
-    TriangleCase(display, target, "constant_area", count, count, Side, Side, 0, 0);
+    TriangleCase(display, target, "constant_area", count, count, Side, Side, 0,
+                 0);
   }
   for (int count : {1, 2, 4, 8, 16})
   {
@@ -340,22 +368,25 @@ void RunGraphics(pico::Display& display, Framebuffer& target)
   TriangleCase(display, target, "raster_stress", 3, 64, 32, 32, 3, 0);
   for (int shader = 0; shader < 7; ++shader)
   {
-    TriangleCase(display, target, "interpolation", shader, 16, 40, 40, 0, shader);
+    TriangleCase(display, target, "interpolation", shader, 16, 40, 40, 0,
+                 shader);
   }
-  BunnyCase(display, target, "bunny_fixed", 2, false, 2,
-            bunny::lod2::Positions, bunny::lod2::Normals, bunny::lod2::Indices);
-  BunnyCase(display, target, "bunny_fixed", 3, false, 2,
-            bunny::lod3::Positions, bunny::lod3::Normals, bunny::lod3::Indices);
-  BunnyCase(display, target, "bunny_fixed", 4, false, 2,
-            bunny::lod4::Positions, bunny::lod4::Normals, bunny::lod4::Indices);
-  BunnyCase(display, target, "bunny_fixed", 5, false, 2,
-            bunny::lod5::Positions, bunny::lod5::Normals, bunny::lod5::Indices);
+  BunnyCase(display, target, "bunny_fixed", 2, false, 2, bunny::lod2::Positions,
+            bunny::lod2::Normals, bunny::lod2::Indices);
+  BunnyCase(display, target, "bunny_fixed", 3, false, 2, bunny::lod3::Positions,
+            bunny::lod3::Normals, bunny::lod3::Indices);
+  BunnyCase(display, target, "bunny_fixed", 4, false, 2, bunny::lod4::Positions,
+            bunny::lod4::Normals, bunny::lod4::Indices);
+  BunnyCase(display, target, "bunny_fixed", 5, false, 2, bunny::lod5::Positions,
+            bunny::lod5::Normals, bunny::lod5::Indices);
   for (int shader = 0; shader < 7; ++shader)
   {
     BunnyCase(display, target, "bunny_shader", shader, false, shader,
-              bunny::lod3::Positions, bunny::lod3::Normals, bunny::lod3::Indices);
+              bunny::lod3::Positions, bunny::lod3::Normals,
+              bunny::lod3::Indices);
     BunnyCase(display, target, "bunny_rotation", shader, true, shader,
-              bunny::lod3::Positions, bunny::lod3::Normals, bunny::lod3::Indices);
+              bunny::lod3::Positions, bunny::lod3::Normals,
+              bunny::lod3::Indices);
   }
 }
 

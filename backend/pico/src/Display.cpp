@@ -107,7 +107,6 @@ void Display::BeginFrame()
   busy_wait_us_32(1);
   gpio_put(config.cs, false);
   busy_wait_us_32(1);
-
 }
 
 void Display::Pack(std::span<const Color> source, std::span<uint8_t> dest)

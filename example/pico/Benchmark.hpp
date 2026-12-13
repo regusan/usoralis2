@@ -57,21 +57,26 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
     const auto Elapsed = time_us_64() - Start;
     const uint32_t Hits = xip_ctrl_hw->ctr_hit;
     const uint32_t Accesses = xip_ctrl_hw->ctr_acc;
-    results.push_back({name, parameter, unit, repeat, Elapsed, iterations, work, pixels, vertices, Hits, Accesses});
+    results.push_back({name, parameter, unit, repeat, Elapsed, iterations, work,
+                       pixels, vertices, Hits, Accesses});
   }
 }
 
 inline void PrintResults()
 {
   printf("BENCH_INFO,sys_hz=%lu,spi_hz=%lu,width=%d,height=%d,cores=1\n",
-         static_cast<unsigned long>(systemHz), static_cast<unsigned long>(spiHz),
-         Framebuffer::Width, Framebuffer::Height);
+         static_cast<unsigned long>(systemHz),
+         static_cast<unsigned long>(spiHz), Framebuffer::Width,
+         Framebuffer::Height);
   puts("BENCH_BEGIN,1");
-  puts("name,parameter,unit,repeat,elapsed_us,iterations,work_per_iteration,pixels_per_iteration,vertices_per_iteration,xip_hits,xip_accesses");
+  puts(
+      "name,parameter,unit,repeat,elapsed_us,iterations,work_per_iteration,"
+      "pixels_per_iteration,vertices_per_iteration,xip_hits,xip_accesses");
   for (const auto& r : results)
   {
-    printf("%s,%d,%s,%d,%llu,%llu,%llu,%llu,%llu,%lu,%lu\n", r.name, r.parameter, r.unit,
-           r.repeat, static_cast<unsigned long long>(r.elapsedUs),
+    printf("%s,%d,%s,%d,%llu,%llu,%llu,%llu,%llu,%lu,%lu\n", r.name,
+           r.parameter, r.unit, r.repeat,
+           static_cast<unsigned long long>(r.elapsedUs),
            static_cast<unsigned long long>(r.iterations),
            static_cast<unsigned long long>(r.work),
            static_cast<unsigned long long>(r.pixels),
