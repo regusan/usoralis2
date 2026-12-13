@@ -90,6 +90,10 @@ struct Rgb565
   }
 };
 static_assert(sizeof(Rgb565) == 2);
+static_assert(Rgb565{255, 0, 0}.value == 0xf800);
+static_assert(Rgb565{0, 255, 0}.value == 0x07e0);
+static_assert(Rgb565{0, 0, 255}.value == 0x001f);
+static_assert(Rgb565{255, 255, 255}.value == 0xffff);
 
 /// @brief 固定解像度のフレームバッファ。
 struct Framebuffer

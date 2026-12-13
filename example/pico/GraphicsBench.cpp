@@ -350,36 +350,37 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
     skippedCases += 2;
     return;
   }
-  // 10度刻みの36視点を必ず測定する。
-  const unsigned Frames = rotate ? 36 : 1;
+  // 10度刻みの36視点を1周期とし、最低1周期を測定する。
+  const unsigned Cycle = rotate ? 36 : 1;
+  unsigned frame = 0;
   bool swap = false;
   auto draw = [&](bool present)
   {
-    for (unsigned frame = 0; frame < Frames; ++frame)
+    auto& buffer = present && swap ? secondaryTarget : target;
+    DrawBunny(buffer, rotate ? (frame % Cycle) * 10.0f : 0.0f, shader,
+              positions, normals, indices);
+    ++frame;
+    if (present)
     {
-      auto& buffer = present && swap ? secondaryTarget : target;
-      DrawBunny(buffer, frame * 10.0f, shader, positions, normals, indices);
-      if (present)
-      {
-        display.Submit(buffer);
-        swap = !swap;
-      }
+      display.Submit(buffer);
+      swap = !swap;
     }
   };
   Measure(
-      name, parameter, "triangles", I / 3 * Frames,
+      name, parameter, "triangles", I / 3,
       [&]
       {
         draw(false);
       },
-      0, V * Frames, Frames, rotate ? 36 : 30);
+      0, V, 1, rotate ? 36 : 30, nullptr, Cycle);
+  frame = 0;
   Measure(
-      name, parameter, "frames", Frames,
+      name, parameter, "frames", 1,
       [&]
       {
         draw(true);
       },
-      0, V * Frames, Frames);
+      0, V, 1, rotate ? 36 : 30, &display, Cycle);
 }
 
 }  // namespace

@@ -205,12 +205,23 @@ int main()
       }
       else if (std::strncmp(command, "BENCH ", 6) == 0)
       {
-        RunBench(display, target, command + 6);
+        char mode[16]{};
+        std::strncpy(mode, command + 6, sizeof(mode) - 1);
+        RunBench(display, target, mode);
+        frameCount = 0;
+        reportAt = time_us_64() + 1000000;
       }
-      else if (std::strcmp(command, "RESULT") == 0 ||
-               std::strcmp(command, "INFO") == 0)
+      else if (std::strcmp(command, "RESULT") == 0)
       {
         bench::PrintResults();
+      }
+      else if (std::strcmp(command, "INFO") == 0)
+      {
+        printf("CLOCK,sys=%lu,flash=%lu,pio_spi=%lu,hw_spi=%lu\n",
+               static_cast<unsigned long>(bench::systemHz),
+               static_cast<unsigned long>(bench::flashHz),
+               static_cast<unsigned long>(bench::spiHz),
+               static_cast<unsigned long>(bench::hardwareSpiHz));
       }
       else if (std::sscanf(command, "MATERIAL %d", &value) == 1)
       {

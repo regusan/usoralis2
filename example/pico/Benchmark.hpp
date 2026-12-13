@@ -60,7 +60,7 @@ template <class F>
 void Measure(const char* name, int parameter, const char* unit, uint64_t work,
              F run, uint64_t pixels = 0, uint64_t vertices = 0,
              uint32_t frames = 0, uint32_t minFrames = 30,
-             pico::Display* pipeline = nullptr)
+             pico::Display* pipeline = nullptr, unsigned cycleFrames = 1)
 {
   if (stopRequested || PollBenchmarkCommands() ||
       (!fullMode && benchmarkDeadline && time_us_64() >= benchmarkDeadline))
@@ -95,7 +95,8 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
       run();
       ++iterations;
     } while (time_us_64() - Start < Duration ||
-             (frames && iterations * frames < minFrames));
+             (frames && iterations * frames < minFrames) ||
+             iterations % cycleFrames != 0);
     if (pipeline)
     {
       pipeline->Wait();
@@ -106,6 +107,7 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
     results.push_back({name, parameter, unit, repeat, Elapsed, iterations, work,
                        pixels, vertices, frames, Hits, Accesses});
     PrintRow(results.back(), "BENCH_SAMPLE,");
+    stdio_flush();
   }
 }
 
