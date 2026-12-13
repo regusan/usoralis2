@@ -1,0 +1,37 @@
+name: Scalar lighting experiment
+on:
+  push:
+    branches: ['feat/experiment-bunny-scalar-lighting']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    container: gcc:16.2.0-trixie
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build scalar executable
+        run: |
+          g++ --version
+          lscpu
+          mkdir -p build/lighting
+          g++ -std=c++26 -freflection -O3 -DNDEBUG -DGLM_FORCE_PURE -fno-tree-vectorize -fno-tree-slp-vectorize -ffp-contract=off -march=x86-64 -mno-avx -Iinclude -Ithird_party/glm experiments/BunnyLighting.cpp src/Renderer.cpp -o build/lighting/lighting
+          objdump -d -C -M intel build/lighting/lighting > build/lighting/lighting.asm
+          python3 --version || true
+          echo "Packed floating arithmetic:"
+          grep -E '\b(v?(add|sub|mul|div|min|max|sqrt|rsqrt|rcp|hadd|hsub|dpp|and|or|xor)(ps|pd))\b' build/lighting/lighting.asm | head -40 || true
+          echo "Packed arithmetic count:"
+          grep -Ec '\b(v?(add|sub|mul|div|min|max|sqrt|rsqrt|rcp|hadd|hsub|dpp)(ps|pd))\b' build/lighting/lighting.asm || true
+      - name: Benchmark
+        working-directory: build/lighting
+        run: ./lighting | tee results.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scalar-lighting-results
+          path: |
+            build/lighting/*.bmp
+            build/lighting/results.txt
+            build/lighting/lighting.asm
