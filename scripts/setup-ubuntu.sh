@@ -48,4 +48,4 @@ sudo apt-get install --no-install-recommends -y \
 
 git -C "${REPOSITORY_DIR}" submodule update --init --recursive
 
-bash "${SCRIPT_DIR}/check-env.sh"
+bash "${SCRIPT_DIR}/check-env.sh" --tools-only

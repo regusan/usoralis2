@@ -1,31 +1,34 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 project(uSoralis2 LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
-option(USORALIS_ENABLE_CLANG_TIDY "Enable clang-tidy during compilation" OFF)
-
-if(USORALIS_ENABLE_CLANG_TIDY)
-    find_program(CLANG_TIDY_EXECUTABLE NAMES clang-tidy-22 clang-tidy REQUIRED)
-    set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXECUTABLE}")
-endif()
 
 set(GLM_BUILD_LIBRARY OFF CACHE BOOL "" FORCE)
 set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/glm EXCLUDE_FROM_ALL)
 
-add_library(usoralis INTERFACE)
-target_include_directories(usoralis INTERFACE
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS 16)
+    message(FATAL_ERROR "GCC 16 or later is required for C++26 reflection")
+endif()
+
+add_library(usoralis STATIC src/Renderer.cpp)
+target_include_directories(usoralis PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(usoralis INTERFACE glm::glm-header-only)
+target_link_libraries(usoralis PUBLIC glm::glm-header-only)
+target_compile_features(usoralis PUBLIC cxx_std_26)
+target_compile_options(usoralis PUBLIC -freflection)
 
 file(GLOB_RECURSE USORALIS_FORMAT_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/*.inl"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.inl"
     "${CMAKE_CURRENT_SOURCE_DIR}/example/*.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/example/*.cpp"
 )
@@ -48,3 +51,7 @@ endif()
 
 include(CTest)
 add_subdirectory(example/bmp)
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()

@@ -1,0 +1,326 @@
+// Shader.inl 内の usoralis::detail から読み込む。
+// 4bitサブピクセルの整数カバレッジ。座標の範囲を限定して32bit演算を維持する。
+struct FixedPoint {
+  int32_t x, y;
+};
+struct RasterEdge {
+  int32_t a, b, c;
+};  // E(x,y) = a*x+b*y+c（ピクセル中心、バイアス込み）
+struct RasterBounds {
+  int x0, x1, y0, y1;
+};
+struct CoverageSetup {
+  RasterBounds box;
+  std::array<RasterEdge, 3> edge;
+  std::array<FixedPoint, 3> vertices;
+};
+constexpr int Subpixel = 16;
+inline int32_t FloorDiv(int32_t n, int32_t d) {
+  const auto q = n / d, r = n % d;
+  return q - (r < 0);
+}
+inline int32_t CeilDiv(int32_t n, int32_t d) { return -FloorDiv(-n, d); }
+inline int MinInt(int a, int b) { return a < b ? a : b; }
+inline int MaxInt(int a, int b) { return a > b ? a : b; }
+inline int32_t FixedEdge(FixedPoint a, FixedPoint b, FixedPoint p) {
+  return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+}
+inline bool SetupCoverage(const std::array<Vec2, 3>& screen, CoverageSetup& s) {
+  std::array<FixedPoint, 3> p;
+  for (int i = 0; i < 3; ++i) {
+    const auto v = screen[i];
+    // NaN/Infや範囲外は呼び出し元で従来カーネルへフォールバックする。
+    if (!(v.x >= -1024 && v.x <= 1024 && v.y >= -1024 && v.y <= 1024))
+      return false;
+    const auto fixed = [](float f) {
+      return int32_t(f * Subpixel + (f >= 0 ? 0.5f : -0.5f));
+    };
+    p[i] = {fixed(v.x), fixed(v.y)};
+  }
+  const auto area = FixedEdge(p[0], p[1], p[2]);
+  if (!area) {
+    s.box = {0, 0, 0, 0};
+    return true;
+  }
+  // カバレッジだけ巡回方向を揃える。属性順とFlatの基準頂点は変えない。
+  if (area < 0) {
+    auto v = p[1];
+    p[1] = p[2];
+    p[2] = v;
+  }
+  s.vertices = p;
+  auto minX = MinInt(p[0].x, MinInt(p[1].x, p[2].x));
+  auto maxX = MaxInt(p[0].x, MaxInt(p[1].x, p[2].x));
+  auto minY = MinInt(p[0].y, MinInt(p[1].y, p[2].y));
+  auto maxY = MaxInt(p[0].y, MaxInt(p[1].y, p[2].y));
+  s.box = {
+      MaxInt(0, CeilDiv(minX - Subpixel / 2, Subpixel)),
+      MinInt(Framebuffer::Width, FloorDiv(maxX - Subpixel / 2, Subpixel) + 1),
+      MaxInt(0, CeilDiv(minY - Subpixel / 2, Subpixel)),
+      MinInt(Framebuffer::Height, FloorDiv(maxY - Subpixel / 2, Subpixel) + 1)};
+  for (int i = 0; i < 3; ++i) {
+    const auto a = p[i], b = p[(i + 1) % 3];
+    const auto dx = b.x - a.x, dy = b.y - a.y;
+    // Yが下向き、正面積のときのTop-Left Rule。
+    const bool inclusive = dy < 0 || (dy == 0 && dx > 0);
+    s.edge[i] = {
+        -dy * Subpixel, dx * Subpixel,
+        FixedEdge(a, b, {Subpixel / 2, Subpixel / 2}) - (inclusive ? 0 : 1)};
+  }
+  return true;
+}
+// 分数 n/d の床と剰余を保持。毎行の更新は加算とキャリーだけ。
+struct EdgeWalker {
+  int32_t q, r, d, dq, dr;
+  void Init(int32_t n, int32_t step, int32_t divisor) {
+    d = divisor;
+    q = FloorDiv(n, d);
+    r = n - q * d;
+    dq = FloorDiv(step, d);
+    dr = step - dq * d;
+  }
+  void Advance() {
+    q += dq;
+    r += dr;
+    if (r >= d) {
+      r -= d;
+      ++q;
+    }
+  }
+  int Lower() const { return q + (r != 0); }
+  int Upper() const { return q; }
+};
+// 三角形を頂点のYで分割し、各区間の有効な左右2辺だけを更新する。
+template <class Span>
+void WalkScanline2(const CoverageSetup& s, Span span) {
+  const auto box = s.box;
+  if (box.x0 >= box.x1 || box.y0 >= box.y1) return;
+  const auto& p = s.vertices;
+  int lo = MinInt(p[0].y, MinInt(p[1].y, p[2].y));
+  int hi = MaxInt(p[0].y, MaxInt(p[1].y, p[2].y));
+  int mid = p[0].y + p[1].y + p[2].y - lo - hi;
+  auto half = [&](int y0, int y1) {
+    int begin = MaxInt(box.y0, CeilDiv(y0 - Subpixel / 2, Subpixel));
+    int end = MinInt(box.y1, CeilDiv(y1 - Subpixel / 2, Subpixel));
+    if (begin >= end) return;
+    // 区間全体にまたがる非水平辺を選択する。
+    int li = -1, ri = -1;
+    for (int i = 0; i < 3; ++i) {
+      int a = p[i].y, b = p[(i + 1) % 3].y;
+      if (MinInt(a, b) > y0 || MaxInt(a, b) < y1) continue;
+      if (s.edge[i].a > 0)
+        li = i;
+      else if (s.edge[i].a < 0)
+        ri = i;
+    }
+    if (li < 0 || ri < 0) return;
+    const auto l = s.edge[li], r = s.edge[ri];
+    EdgeWalker left, right;
+    left.Init(-(l.b * begin + l.c), -l.b, l.a);
+    right.Init(r.b * begin + r.c, r.b, -r.a);
+    for (int y = begin; y < end; ++y) {
+      int x0 = MaxInt(box.x0, left.Lower()),
+          x1 = MinInt(box.x1, right.Upper() + 1);
+      if (x0 < x1) span(y, x0, x1);
+      left.Advance();
+      right.Advance();
+    }
+  };
+  if (lo < mid) half(lo, mid);
+  if (mid < hi) half(mid, hi);
+}
+
+struct WeightPlane {
+  float dx, dy, base;
+};
+inline WeightPlane MakeWeightPlane(Vec2 a, Vec2 b, float invArea) {
+  const float dx = (a.y - b.y) * invArea, dy = (b.x - a.x) * invArea;
+  return {dx, dy, (a.x * b.y - a.y * b.x) * invArea};
+}
+// 比較用の従来カーネル（1三角形）と同じ補間・シェーダーを用いるフォールバック。
+template <auto Main, class In, class U>
+void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
+                          const std::array<float, 3>& invW,
+                          const std::array<In, 3>& values, const U& uniform) {
+  const float area = Edge(p[0], p[1], p[2]);
+  if (area == 0) return;
+  for (int y = 0; y < Framebuffer::Height; ++y)
+    for (int x = 0; x < Framebuffer::Width; ++x) {
+      const Vec2 q{2 * (x + 0.5f) / Framebuffer::Width - 1,
+                   1 - 2 * (y + 0.5f) / Framebuffer::Height};
+      Vec4 b{Edge(p[1], p[2], q) / area, Edge(p[2], p[0], q) / area,
+             Edge(p[0], p[1], q) / area, 0};
+      if (b.x < 0 || b.y < 0 || b.z < 0) continue;
+      Vec4 corrected = b;
+      if constexpr (HasPerspective<In>()) {
+        const float w = b.x * invW[0] + b.y * invW[1] + b.z * invW[2];
+        corrected = {b.x * invW[0] / w, b.y * invW[1] / w, b.z * invW[2] / w,
+                     0};
+      }
+      job.target.pixels[y * Framebuffer::Width + x] =
+          Main(Interpolate(values, b, corrected), uniform);
+    }
+}
+// 属性の平面を頂点2を原点として保持する。
+// Perspective属性は a/w、NoPerspective属性は a を線形量として扱う。
+// Flat属性は基準頂点の値のみ保持し、勾配・増分更新を生成しない。
+template <class T>
+struct AttributePlanes {
+  T base{}, dx{}, dy{};
+};
+
+template <class T>
+AttributePlanes<T> MakeAttributePlanes(const std::array<T, 3>& values,
+                                       const std::array<float, 3>& invW,
+                                       WeightPlane b0, WeightPlane b1) {
+  AttributePlanes<T> planes;
+  Fields<T>([&]<auto M, Interpolation Mode>(std::string_view) {
+    if constexpr (Mode == Flat) {
+      planes.base.*M = values[0].*M;
+    } else {
+      using A = MemberType<T, M>;
+      static_assert(
+          Interpolatable<A> &&
+              requires(A a, A b, float w) {
+                { a + b } -> std::convertible_to<A>;
+                { a* w } -> std::convertible_to<A>;
+              },
+          "Non-Flat varying must support addition and scalar multiplication");
+      // operator- や operator+= を要求せず、従来の + と * だけを使う。
+      const A a0 = [&] {
+        if constexpr (Mode == Perspective)
+          return A((values[0].*M) * invW[0]);
+        else
+          return values[0].*M;
+      }();
+      const A a1 = [&] {
+        if constexpr (Mode == Perspective)
+          return A((values[1].*M) * invW[1]);
+        else
+          return values[1].*M;
+      }();
+      const A a2 = [&] {
+        if constexpr (Mode == Perspective)
+          return A((values[2].*M) * invW[2]);
+        else
+          return values[2].*M;
+      }();
+      planes.base.*M = a2;
+      const A d0 = a0 + a2 * (-1.0f);
+      const A d1 = a1 + a2 * (-1.0f);
+      planes.dx.*M = d0 * b0.dx + d1 * b1.dx;
+      planes.dy.*M = d0 * b0.dy + d1 * b1.dy;
+    }
+  });
+  return planes;
+}
+
+template <class T>
+T StartAttributes(const AttributePlanes<T>& planes, float x, float y) {
+  T value{};
+  Fields<T>([&]<auto M, Interpolation Mode>(std::string_view) {
+    if constexpr (Mode == Flat)
+      value.*M = planes.base.*M;
+    else
+      value.*M = planes.base.*M + (planes.dx.*M) * x + (planes.dy.*M) * y;
+  });
+  return value;
+}
+
+template <class T>
+void AdvanceAttributes(T& value, const T& dx) {
+  Fields<T>([&]<auto M, Interpolation Mode>(std::string_view) {
+    if constexpr (Mode != Flat) value.*M = value.*M + dx.*M;
+  });
+}
+
+template <class T>
+T ResolvePerspective(const T& value, float reciprocal) {
+  T result{};
+  Fields<T>([&]<auto M, Interpolation Mode>(std::string_view) {
+    if constexpr (Mode == Perspective)
+      result.*M = (value.*M) * reciprocal;
+    else
+      result.*M = value.*M;
+  });
+  return result;
+}
+
+// スパン内は属性自体を増分更新する。Perspectiveの逆数は全属性で共有する。
+template <auto Main>
+void RasterKernel(const RasterJob& job) {
+  using S = Signature<decltype(Main)>;
+  using In = typename S::In;
+  const auto& uniform = *static_cast<const typename S::Uniform*>(job.uniform);
+  for (size_t t = 0; t < job.indices.size(); t += 3) {
+    std::array<Vec2, 3> p, screen;
+    std::array<float, 3> invW;
+    std::array<In, 3> values;
+    bool valid = true;
+    for (int i = 0; i < 3; ++i) {
+      const auto v = job.indices[t + i];
+      const auto clip = Load<Vec4>(job.position, v);
+      // 実験版では正の有限wのみ対応。近面クリッピングは未実装。
+      if (!(clip.w > 0 && clip.w <= 3.402823466e38f)) {
+        valid = false;
+        break;
+      }
+      invW[i] = 1.0f / clip.w;
+      p[i] = {clip.x * invW[i], clip.y * invW[i]};
+      screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
+                   (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
+      // 非有限座標は描画しない。
+      if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
+            screen[i].y >= -3.402823466e38f &&
+            screen[i].y <= 3.402823466e38f)) {
+        valid = false;
+        break;
+      }
+      values[i] = Gather<In>(job.varying, v);
+    }
+    if (!valid) continue;
+    CoverageSetup coverage;
+    if (!SetupCoverage(screen, coverage)) {
+      RasterLegacyTriangle<Main>(job, p, invW, values, uniform);
+      continue;
+    }
+    if (coverage.box.x0 >= coverage.box.x1 ||
+        coverage.box.y0 >= coverage.box.y1)
+      continue;
+    const float area = Edge(screen[0], screen[1], screen[2]);
+    if (area == 0) continue;
+    const float invArea = 1.0f / area;
+    const auto b0 = MakeWeightPlane(screen[1], screen[2], invArea);
+    const auto b1 = MakeWeightPlane(screen[2], screen[0], invArea);
+    const auto planes = MakeAttributePlanes(values, invW, b0, b1);
+    // 1/w の平面も三角形単位で生成する。Perspectiveがない場合は消える。
+    float invWDx = 0, invWDy = 0;
+    if constexpr (HasPerspective<In>()) {
+      invWDx = (invW[0] - invW[2]) * b0.dx + (invW[1] - invW[2]) * b1.dx;
+      invWDy = (invW[0] - invW[2]) * b0.dy + (invW[1] - invW[2]) * b1.dy;
+    }
+    auto span = [&](int y, int left, int right) {
+      // 毎行、頂点2を原点として初期化し、行をまたぐ累積誤差を避ける。
+      const float py = y + 0.5f - screen[2].y, px = left + 0.5f - screen[2].x;
+      auto value = StartAttributes(planes, px, py);
+      const auto dx = planes.dx;
+      auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
+      if constexpr (HasPerspective<In>()) {
+        float denominator = invW[2] + invWDx * px + invWDy * py;
+        const float step = invWDx;
+        for (int x = left; x < right; ++x) {
+          const float reciprocal = 1.0f / denominator;
+          *dst++ = Main(ResolvePerspective(value, reciprocal), uniform);
+          AdvanceAttributes(value, dx);
+          denominator += step;
+        }
+      } else {
+        for (int x = left; x < right; ++x) {
+          *dst++ = Main(value, uniform);
+          AdvanceAttributes(value, dx);
+        }
+      }
+    };
+    WalkScanline2(coverage, span);
+  }
+}

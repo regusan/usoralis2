@@ -19,15 +19,6 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
-    },
-    {
-      "name": "lint",
-      "displayName": "clang-tidy",
-      "inherits": "debug",
-      "binaryDir": "${sourceDir}/build/lint",
-      "cacheVariables": {
-        "USORALIS_ENABLE_CLANG_TIDY": "ON"
-      }
     }
   ],
   "buildPresets": [
@@ -38,10 +29,6 @@
     {
       "name": "release",
       "configurePreset": "release"
-    },
-    {
-      "name": "lint",
-      "configurePreset": "lint"
     }
   ],
   "testPresets": [
