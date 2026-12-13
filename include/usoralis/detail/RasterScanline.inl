@@ -418,7 +418,145 @@ T ResolvePerspective(const T& value, float reciprocal)
   return result;
 }
 
-// スパン内は属性自体を増分更新する。Perspectiveの逆数は全属性で共有する。
+// 近面で生成した頂点にも元のFlat値を引き継ぐ。
+/// @brief クリップ空間の辺上で属性を補間する。
+template <class In>
+In ClipAttributes(const In& a, const In& b, const In& flat, float t,
+                  float screenT)
+{
+  In out{};
+  Fields<In>(
+      [&]<auto M, Interpolation Mode>(std::string_view)
+      {
+        if constexpr (Mode == Flat)
+        {
+          out.*M = flat.*M;
+        }
+        else
+        {
+          const float Weight = Mode == Perspective ? t : screenT;
+          out.*M = (a.*M) * (1.0f - Weight) + (b.*M) * Weight;
+        }
+      });
+  return out;
+}
+
+/// @brief クリップ座標の辺上の点を生成する。
+inline Vec4 ClipLerp(Vec4 a, Vec4 b, float t)
+{
+  return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
+          a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t};
+}
+
+/// @brief 近面処理後の三角形を描画する。
+template <auto Main, class In, class U>
+void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
+                    const std::array<In, 3>& values, const U& uniform)
+{
+  std::array<Vec2, 3> p, screen;
+  std::array<float, 3> invW, ndcZ;
+  for (int i = 0; i < 3; ++i)
+  {
+    const auto C = clip[i];
+    if (!(C.w > 0 && C.w <= 3.402823466e38f))
+    {
+      return;
+    }
+    invW[i] = 1.0f / C.w;
+    ndcZ[i] = C.z * invW[i];
+    p[i] = {C.x * invW[i], C.y * invW[i]};
+    screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
+                 (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
+    if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
+          screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
+    {
+      return;
+    }
+  }
+  CoverageSetup coverage;
+  if (!SetupCoverage(screen, coverage))
+  {
+    RasterLegacyTriangle<Main>(job, p, invW, ndcZ, values, uniform);
+    return;
+  }
+  if (coverage.box.x0 >= coverage.box.x1 ||
+      coverage.box.y0 >= coverage.box.y1)
+  {
+    return;
+  }
+  const float Area = Edge(screen[0], screen[1], screen[2]);
+  if (Area == 0)
+  {
+    return;
+  }
+  const float InvArea = 1.0f / Area;
+  const auto B0 = MakeWeightPlane(screen[1], screen[2], InvArea);
+  const auto B1 = MakeWeightPlane(screen[2], screen[0], InvArea);
+  const auto Planes = MakeAttributePlanes(values, invW, B0, B1);
+  // 1/w の平面も三角形単位で生成する。Perspectiveがない場合は消える。
+  float invWDx = 0, invWDy = 0;
+  if constexpr (HasPerspective<In>())
+  {
+    invWDx = (invW[0] - invW[2]) * B0.dx + (invW[1] - invW[2]) * B1.dx;
+    invWDy = (invW[0] - invW[2]) * B0.dy + (invW[1] - invW[2]) * B1.dy;
+  }
+  const float ZDx = (ndcZ[0] - ndcZ[2]) * B0.dx + (ndcZ[1] - ndcZ[2]) * B1.dx;
+  const float ZDy = (ndcZ[0] - ndcZ[2]) * B0.dy + (ndcZ[1] - ndcZ[2]) * B1.dy;
+  auto span = [&](int y, int left, int right)
+  {
+    // 毎行、頂点2を原点として初期化し、行をまたぐ累積誤差を避ける。
+    const float Py = static_cast<float>(y) + 0.5f - screen[2].y,
+                Px = static_cast<float>(left) + 0.5f - screen[2].x;
+    auto value = StartAttributes(Planes, Px, Py);
+    const auto Dx = Planes.dx;
+    auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
+    auto* depth = job.depth
+                      ? &job.depth->values[y * Framebuffer::Width + left]
+                      : nullptr;
+    float z = ndcZ[2] + ZDx * Px + ZDy * Py;
+    auto pass = [&]
+    {
+      if (!depth)
+      {
+        return true;
+      }
+      const bool Passed = TestDepth(depth++, z);
+      z += ZDx;
+      return Passed;
+    };
+    if constexpr (HasPerspective<In>())
+    {
+      float denominator = invW[2] + invWDx * Px + invWDy * Py;
+      const float Step = invWDx;
+      for (int x = left; x < right; ++x)
+      {
+        if (pass())
+        {
+          const float Reciprocal = 1.0f / denominator;
+          *dst = Main(ResolvePerspective(value, Reciprocal), uniform);
+        }
+        ++dst;
+        AdvanceAttributes(value, Dx);
+        denominator += Step;
+      }
+    }
+    else
+    {
+      for (int x = left; x < right; ++x)
+      {
+        if (pass())
+        {
+          *dst = Main(value, uniform);
+        }
+        ++dst;
+        AdvanceAttributes(value, Dx);
+      }
+    }
+  };
+  WalkScanline2(coverage, span);
+}
+
+// 近面 z+w=0 をSutherland-Hodgman法で処理する。最大4頂点。
 /// @brief Scanline2と属性増分補間によるラスタカーネル。
 template <auto Main>
 void RasterKernel(const RasterJob& job)
@@ -428,118 +566,63 @@ void RasterKernel(const RasterJob& job)
   const auto& uniform = *static_cast<const typename S::Uniform*>(job.uniform);
   for (size_t t = 0; t < job.indices.size(); t += 3)
   {
-    std::array<Vec2, 3> p, screen;
-    std::array<float, 3> invW, ndcZ;
+    std::array<Vec4, 3> clip;
     std::array<In, 3> values;
-    bool valid = true;
+    std::array<float, 3> distances;
+    unsigned inside = 0;
     for (int i = 0; i < 3; ++i)
     {
       const auto V = job.indices[t + i];
-      const auto Clip = Load<Vec4>(job.position, V);
-      // 実験版では正の有限wのみ対応。近面クリッピングは未実装。
-      if (!(Clip.w > 0 && Clip.w <= 3.402823466e38f))
-      {
-        valid = false;
-        break;
-      }
-      invW[i] = 1.0f / Clip.w;
-      ndcZ[i] = Clip.z * invW[i];
-      p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
-      screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
-                   (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
-      // 非有限座標は描画しない。
-      if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
-            screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
-      {
-        valid = false;
-        break;
-      }
+      clip[i] = Load<Vec4>(job.position, V);
+      distances[i] = clip[i].z + clip[i].w;
+      inside += distances[i] >= 0;
       values[i] = Gather<In>(job.varying, V);
     }
-    if (!valid)
+    if (inside == 3)
+    {
+      RasterTriangle<Main>(job, clip, values, uniform);
+      continue;
+    }
+    if (!inside)
     {
       continue;
     }
-    CoverageSetup coverage;
-    if (!SetupCoverage(screen, coverage))
+
+    std::array<Vec4, 4> positions;
+    std::array<In, 4> attributes;
+    size_t count = 0;
+    for (int i = 0; i < 3; ++i)
     {
-      RasterLegacyTriangle<Main>(job, p, invW, ndcZ, values, uniform);
-      continue;
-    }
-    if (coverage.box.x0 >= coverage.box.x1 ||
-        coverage.box.y0 >= coverage.box.y1)
-    {
-      continue;
-    }
-    const float Area = Edge(screen[0], screen[1], screen[2]);
-    if (Area == 0)
-    {
-      continue;
-    }
-    const float InvArea = 1.0f / Area;
-    const auto B0 = MakeWeightPlane(screen[1], screen[2], InvArea);
-    const auto B1 = MakeWeightPlane(screen[2], screen[0], InvArea);
-    const auto Planes = MakeAttributePlanes(values, invW, B0, B1);
-    // 1/w の平面も三角形単位で生成する。Perspectiveがない場合は消える。
-    float invWDx = 0, invWDy = 0;
-    if constexpr (HasPerspective<In>())
-    {
-      invWDx = (invW[0] - invW[2]) * B0.dx + (invW[1] - invW[2]) * B1.dx;
-      invWDy = (invW[0] - invW[2]) * B0.dy + (invW[1] - invW[2]) * B1.dy;
-    }
-    const float ZDx = (ndcZ[0] - ndcZ[2]) * B0.dx + (ndcZ[1] - ndcZ[2]) * B1.dx;
-    const float ZDy = (ndcZ[0] - ndcZ[2]) * B0.dy + (ndcZ[1] - ndcZ[2]) * B1.dy;
-    auto span = [&](int y, int left, int right)
-    {
-      // 毎行、頂点2を原点として初期化し、行をまたぐ累積誤差を避ける。
-      const float Py = static_cast<float>(y) + 0.5f - screen[2].y,
-                  Px = static_cast<float>(left) + 0.5f - screen[2].x;
-      auto value = StartAttributes(Planes, Px, Py);
-      const auto Dx = Planes.dx;
-      auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
-      auto* depth = job.depth
-                        ? &job.depth->values[y * Framebuffer::Width + left]
-                        : nullptr;
-      float z = ndcZ[2] + ZDx * Px + ZDy * Py;
-      auto pass = [&]
+      const int J = (i + 1) % 3;
+      const bool A = distances[i] >= 0, B = distances[J] >= 0;
+      if (A)
       {
-        if (!depth)
-        {
-          return true;
-        }
-        const bool Passed = TestDepth(depth++, z);
-        z += ZDx;
-        return Passed;
-      };
-      if constexpr (HasPerspective<In>())
-      {
-        float denominator = invW[2] + invWDx * Px + invWDy * Py;
-        const float Step = invWDx;
-        for (int x = left; x < right; ++x)
-        {
-          if (pass())
-          {
-            const float Reciprocal = 1.0f / denominator;
-            *dst = Main(ResolvePerspective(value, Reciprocal), uniform);
-          }
-          ++dst;
-          AdvanceAttributes(value, Dx);
-          denominator += Step;
-        }
+        positions[count] = clip[i];
+        attributes[count++] = ClipAttributes(values[i], values[i], values[0],
+                                             0.0f, 0.0f);
       }
-      else
+      if (A != B)
       {
-        for (int x = left; x < right; ++x)
+        const float T = distances[i] / (distances[i] - distances[J]);
+        auto p = ClipLerp(clip[i], clip[J], T);
+        p.z = -p.w;
+        if (!(p.w > 0))
         {
-          if (pass())
-          {
-            *dst = Main(value, uniform);
-          }
-          ++dst;
-          AdvanceAttributes(value, Dx);
+          count = 0;
+          break;
         }
+        // NoPerspectiveは画面空間の辺上の位置で補間する。
+        const float ScreenT = T * clip[J].w / p.w;
+        positions[count] = p;
+        attributes[count++] = ClipAttributes(values[i], values[J], values[0],
+                                             T, ScreenT);
       }
-    };
-    WalkScanline2(coverage, span);
+    }
+    for (size_t i = 1; i + 1 < count; ++i)
+    {
+      const std::array<Vec4, 3> P{positions[0], positions[i], positions[i + 1]};
+      const std::array<In, 3> V{attributes[0], attributes[i], attributes[i + 1]};
+      RasterTriangle<Main>(job, P, V, uniform);
+    }
   }
 }
