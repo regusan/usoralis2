@@ -11,7 +11,7 @@ namespace usoralis
 {
 struct Framebuffer;
 struct DepthBuffer;
-}
+}  // namespace usoralis
 
 namespace usoralis::detail
 {

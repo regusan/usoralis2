@@ -167,8 +167,8 @@ void VertexKernel(const VertexJob& job)
           // 未使用出力にはバッファを確保せず、書き込みもしない
           if (auto* dst = job.output[i++])
           {
-            std::memcpy(dst + (job.outputFirst + v) * sizeof(out.*M),
-                        &(out.*M), sizeof(out.*M));
+            std::memcpy(dst + (job.outputFirst + v) * sizeof(out.*M), &(out.*M),
+                        sizeof(out.*M));
           }
         });
   }

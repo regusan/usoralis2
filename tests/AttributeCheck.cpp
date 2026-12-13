@@ -38,15 +38,63 @@ double Area(Point a, Point b, Point p)
 {
   return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 }
+/// @brief 同一スロットに衝突する三角形と通常の三角形を比較する。
+void CheckVertexCache()
+{
+  Vec2 positions[129]{};
+  Uv uv[129]{};
+  positions[0] = {-0.8f, -0.8f};
+  positions[1] = positions[64] = {0.8f, -0.8f};
+  positions[2] = positions[128] = {0.0f, 0.8f};
+  uv[1] = uv[64] = {1.0f, 0.0f};
+  uv[2] = uv[128] = {0.5f, 1.0f};
+  const Stream Streams[] = {SoA("position", positions), SoA("uv", uv)};
+  const uint16_t Conflict[] = {0, 64, 128, 0, 64, 128};
+  const uint16_t Normal[] = {0, 1, 2, 0, 1, 2};
+  const Mesh A{Streams, Conflict, 129}, B{Streams, Normal, 129};
+  const VertexUniform Vu{0.0f, 2};
+  const PixelUniform Pu{1.0f};
+  std::array<std::byte, 4096> workspace;
+  RenderContext context{workspace};
+  Framebuffer a, b;
+  if (Draw(context, A, Vertex(Vu), PixelUv(Pu), a) != DrawResult::Success ||
+      context.cacheStats.misses != 6 || context.cacheStats.hits != 0 ||
+      Draw(context, B, Vertex(Vu), PixelUv(Pu), b) != DrawResult::Success ||
+      context.cacheStats.misses != 3 || context.cacheStats.hits != 3)
+  {
+    std::abort();
+  }
+  size_t covered = 0;
+  for (size_t i = 0; i < a.pixels.size(); ++i)
+  {
+    const auto L = a.pixels[i], R = b.pixels[i];
+    if (L.r != R.r || L.g != R.g || L.b != R.b)
+    {
+      std::abort();
+    }
+    covered += L.r != 0;
+  }
+  if (!covered)
+  {
+    std::abort();
+  }
+  RenderContext small{std::span(workspace).first(1)};
+  if (Draw(small, A, Vertex(Vu), PixelUv(Pu), a) !=
+      DrawResult::InsufficientWorkspace)
+  {
+    std::abort();
+  }
+}
+
 /// @brief 実行入口。
 int main()
 {
+  CheckVertexCache();
   // LESS、遠面クリア値、範囲外の深度を検証する。
   uint16_t depth = 0xffffu;
   if (!TestDepth(&depth, 0.5f) || TestDepth(&depth, 0.5f) ||
       TestDepth(&depth, 0.75f) || !TestDepth(&depth, -0.5f) ||
-      TestDepth(&depth, -1.1f) || TestDepth(&depth, 1.1f) ||
-      depth != 16384u)
+      TestDepth(&depth, -1.1f) || TestDepth(&depth, 1.1f) || depth != 16384u)
   {
     std::abort();
   }

@@ -189,7 +189,7 @@ DrawResult Draw(RenderContext& context, const Mesh& mesh, BoundVertexShader vs,
 /// @param depth 深度バッファ。nullptrなら深度テストを無効にする。
 /// @return 描画の結果。
 DrawResult Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
-          Framebuffer& target, DepthBuffer* depth = nullptr);
+                Framebuffer& target, DepthBuffer* depth = nullptr);
 
 }  // namespace usoralis
 

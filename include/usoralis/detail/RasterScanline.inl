@@ -487,10 +487,8 @@ void RasterKernel(const RasterJob& job)
       invWDx = (invW[0] - invW[2]) * B0.dx + (invW[1] - invW[2]) * B1.dx;
       invWDy = (invW[0] - invW[2]) * B0.dy + (invW[1] - invW[2]) * B1.dy;
     }
-    const float ZDx =
-        (ndcZ[0] - ndcZ[2]) * B0.dx + (ndcZ[1] - ndcZ[2]) * B1.dx;
-    const float ZDy =
-        (ndcZ[0] - ndcZ[2]) * B0.dy + (ndcZ[1] - ndcZ[2]) * B1.dy;
+    const float ZDx = (ndcZ[0] - ndcZ[2]) * B0.dx + (ndcZ[1] - ndcZ[2]) * B1.dx;
+    const float ZDy = (ndcZ[0] - ndcZ[2]) * B0.dy + (ndcZ[1] - ndcZ[2]) * B1.dy;
     auto span = [&](int y, int left, int right)
     {
       // 毎行、頂点2を原点として初期化し、行をまたぐ累積誤差を避ける。

@@ -88,8 +88,8 @@ DrawResult Draw(RenderContext& context, const Mesh& mesh, BoundVertexShader vs,
     }
   }
 
-  const auto Position = Find(vs.shader.output,
-                             detail::DescribeField<Vec4>("clipPosition"), desc);
+  const auto Position =
+      Find(vs.shader.output, detail::DescribeField<Vec4>("clipPosition"), desc);
   if (Position == vs.shader.output.size())
   {
     return DrawResult::InvalidAttribute;
@@ -112,8 +112,7 @@ DrawResult Draw(RenderContext& context, const Mesh& mesh, BoundVertexShader vs,
       return true;
     }
     const auto Size = vs.shader.output[slot].size;
-    if (Size > (context.workspace.size() - used) /
-                   (CacheSize + TriangleSize))
+    if (Size > (context.workspace.size() - used) / (CacheSize + TriangleSize))
     {
       return false;
     }
@@ -148,12 +147,13 @@ DrawResult Draw(RenderContext& context, const Mesh& mesh, BoundVertexShader vs,
   std::array<uint32_t, CacheSize> tags;
   tags.fill(0xffffffffu);
   constexpr uint16_t LocalIndices[] = {0, 1, 2};
-  detail::VertexJob vertexJob{
-      std::span(input).first(vs.shader.input.size()),
-      std::span(write).first(vs.shader.output.size()), 1, vs.uniform};
+  detail::VertexJob vertexJob{std::span(input).first(vs.shader.input.size()),
+                              std::span(write).first(vs.shader.output.size()),
+                              1, vs.uniform};
   const detail::RasterJob Raster{
-      Clip, std::span(varying).first(ps.shader.input.size()), LocalIndices,
-      ps.uniform, target, depth};
+      Clip,         std::span(varying).first(ps.shader.input.size()),
+      LocalIndices, ps.uniform,
+      target,       depth};
   for (size_t t = 0; t < mesh.indices.size(); t += TriangleSize)
   {
     for (size_t v = 0; v < TriangleSize; ++v)
@@ -178,8 +178,8 @@ DrawResult Draw(RenderContext& context, const Mesh& mesh, BoundVertexShader vs,
         if (write[a])
         {
           const auto Size = vs.shader.output[a].size;
-          std::memcpy(write[a] + (CacheSize + v) * Size,
-                      write[a] + Slot * Size, Size);
+          std::memcpy(write[a] + (CacheSize + v) * Size, write[a] + Slot * Size,
+                      Size);
         }
       }
     }
