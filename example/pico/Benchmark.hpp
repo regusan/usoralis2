@@ -5,9 +5,9 @@
 #include <usoralis/pico/Display.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
-#include <array>
 #include <memory>
 
 namespace usoralis::example::bench
@@ -133,8 +133,8 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
     const auto Elapsed = time_us_64() - Start;
     const uint32_t Hits = xip_ctrl_hw->ctr_hit;
     const uint32_t Accesses = xip_ctrl_hw->ctr_acc;
-    const Result Row{name, parameter, unit, repeat, Elapsed, iterations,
-                     work, pixels, vertices, frames, Hits, Accesses};
+    const Result Row{name, parameter, unit,     repeat, Elapsed, iterations,
+                     work, pixels,    vertices, frames, Hits,    Accesses};
     if (resultCount < results.size())
     {
       results[resultCount++] = Row;
