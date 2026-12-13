@@ -4,8 +4,8 @@
 #include <hardware/dma.h>
 #include <hardware/regs/pio.h>
 
-#include "LcdTx.pio.h"
 #include <pico/stdlib.h>
+#include "LcdTx.pio.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -23,8 +23,8 @@ Display::Display(DisplayConfig config)
   spi_init(config.spi, config.baudRate);
   const auto SysHz = clock_get_hz(clk_sys);
   // 整数分周でSCKのHigh/Low幅を一定に保つ。
-  const auto Divider = std::max<uint32_t>(1, (SysHz + 2 * config.baudRate - 1) /
-                                        (2 * config.baudRate));
+  const auto Divider = std::max<uint32_t>(
+      1, (SysHz + 2 * config.baudRate - 1) / (2 * config.baudRate));
   baudRate = SysHz / (2 * Divider);
   auto smConfig = lcd_tx_program_get_default_config(offset);
   sm_config_set_out_pins(&smConfig, config.mosi, 1);

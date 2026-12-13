@@ -258,9 +258,8 @@ int main()
     {
       display.Wait();
       const auto End = time_us_64();
-      printf("DEMO_STATS,frames=%u,fps=%.2f,material=%d,lod=%d\n",
-             frameCount, frameCount * 1000000.0 / (End - reportAt + 1000000),
-             shader, lod);
+      printf("DEMO_STATS,frames=%u,fps=%.2f,material=%d,lod=%d\n", frameCount,
+             frameCount * 1000000.0 / (End - reportAt + 1000000), shader, lod);
       reportAt = End + 1000000;
       frameCount = 0;
     }

@@ -113,15 +113,15 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
 
 inline void PrintResults()
 {
-  printf("BENCH_INFO,sys_hz=%lu,spi_hz=%lu,flash_hz=%lu,hw_spi_hz=%lu,"
-         "qmi_timing=0x%08lx,width=%d,height=%d,cores=1,format=RGB565,"
-         "mode=%s,skipped=%u\n",
-         static_cast<unsigned long>(systemHz),
-         static_cast<unsigned long>(spiHz),
-         static_cast<unsigned long>(flashHz),
-         static_cast<unsigned long>(hardwareSpiHz),
-         static_cast<unsigned long>(qmiTiming), Framebuffer::Width,
-         Framebuffer::Height, fullMode ? "full" : "quick", skippedCases);
+  printf(
+      "BENCH_INFO,sys_hz=%lu,spi_hz=%lu,flash_hz=%lu,hw_spi_hz=%lu,"
+      "qmi_timing=0x%08lx,width=%d,height=%d,cores=1,format=RGB565,"
+      "mode=%s,skipped=%u\n",
+      static_cast<unsigned long>(systemHz), static_cast<unsigned long>(spiHz),
+      static_cast<unsigned long>(flashHz),
+      static_cast<unsigned long>(hardwareSpiHz),
+      static_cast<unsigned long>(qmiTiming), Framebuffer::Width,
+      Framebuffer::Height, fullMode ? "full" : "quick", skippedCases);
   printf("BENCH_BEGIN,1,%u\n", static_cast<unsigned>(results.size()));
   puts(
       "name,parameter,unit,repeat,elapsed_us,iterations,work_per_iteration,"

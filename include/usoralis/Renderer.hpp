@@ -81,8 +81,8 @@ struct Rgb565
 
   constexpr Rgb565() = default;
   constexpr Rgb565(uint8_t r, uint8_t g, uint8_t b)
-      : value(static_cast<uint16_t>(((r & 0xf8u) << 8) |
-                                    ((g & 0xfcu) << 3) | (b >> 3)))
+      : value(static_cast<uint16_t>(((r & 0xf8u) << 8) | ((g & 0xfcu) << 3) |
+                                    (b >> 3)))
   {
   }
   constexpr Rgb565(Color color) : Rgb565(color.r, color.g, color.b)
