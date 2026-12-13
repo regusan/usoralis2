@@ -132,7 +132,7 @@ void RenderBunnyScene(float angle, const glm::vec3 (&positions)[V],
       glm::normalize(glm::vec3(-0.45f, 0.75f, 1.0f))};
 
   const auto Indices = SortTriangles(ModelView, positions, indices);
-  const Stream streams[] = {SoA("position", positions), SoA("normal", normals)};
+  Stream streams[] = {SoA("position", positions), SoA("normal", normals)};
   const Mesh BunnyMesh{streams, Indices, V};
   constexpr auto Vertex = MakeVertexShader<BunnyVertexMain>();
   constexpr auto Pixel = MakePixelShader<BunnyPixelMain>();

@@ -90,10 +90,14 @@ jobs:
       - name: Setup Pico SDK
         run: |
           apt-get update
-          apt-get install -y cmake ninja-build git python3 build-essential libusb-1.0-0-dev
+          apt-get install -y ninja-build git python3-venv build-essential libusb-1.0-0-dev
+          python3 -m venv /opt/usoralis-cmake
+          /opt/usoralis-cmake/bin/pip install --no-cache-dir cmake==3.31.6
+          echo /opt/usoralis-cmake/bin >> "$GITHUB_PATH"
           git clone --branch 2.2.0 --depth 1 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git third_party/pico-sdk
       - name: Build firmware
         run: |
+          cmake --version
           arm-pico2-eabi-g++ --version
           cmake --preset pico-release -DPICO_GCC_TRIPLE=arm-pico2-eabi
           cmake --build --preset pico-release --parallel

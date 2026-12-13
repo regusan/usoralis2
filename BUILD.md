@@ -5,7 +5,7 @@ Host上のBMPサンプルとテスト、およびPico 2向けファームウェ�
 ## 対象環境
 
 - GCC 16以降 / libstdc++（C++26、`-freflection`）
-- CMake 3.25以降 + Ninja
+- CMake 3.30以降 + Ninja（静的解析のみ3.25以降）
 - Clang 22の`clang-format`を使用
 - GLM 1.0.3をGit submoduleとして使用
 
@@ -72,7 +72,7 @@ cmake --build --preset tidy
 
 ## Pico 2 (RP2350, Arm Cortex-M33)
 
-GCC 16以降のベアメタル用クロスコンパイラが必要。標準の古いPico SDK付属コンパイラでは代用できない。
+GCC 16以降のベアメタル用クロスコンパイラとCMake 3.30以降が必要。CIではCMake 3.31.6を使用する。標準の古いPico SDK付属コンパイラでは代用できない。
 
 ```bash
 git clone --branch 2.2.0 --depth 1 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git third_party/pico-sdk
