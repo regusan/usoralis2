@@ -32,7 +32,8 @@ using Mask = std::array<uint8_t, Framebuffer::Width * Framebuffer::Height>;
 /// @brief 整数走査のカバレッジを参照実装と比較する。
 void CheckCoverage()
 {
-  std::mt19937 rng(42);
+  // 検証結果を再現できるよう、乱数のシードを固定する。
+  std::mt19937 rng(42);  // NOLINT(bugprone-random-generator-seed)
   std::uniform_int_distribution<int> d(-512, 8192);
   Mask a{}, b{}, ref{};
   int count = 0;
@@ -85,7 +86,7 @@ void CheckCoverage()
     Tri p;
     for (auto& v : p)
     {
-      v = {d(rng) / 16.f, d(rng) / 16.f};
+      v = {static_cast<float>(d(rng)) / 16.f, static_cast<float>(d(rng)) / 16.f};
     }
     test(p);
   }
@@ -95,8 +96,8 @@ void CheckCoverage()
     int x = d(rng) / 2, y = d(rng) / 3;
     for (auto& v : p)
     {
-      v = {(x + int(rng() % 81) - 40) / 16.f,
-           (y + int(rng() % 81) - 40) / 16.f};
+      v = {static_cast<float>(x + int(rng() % 81) - 40) / 16.f,
+           static_cast<float>(y + int(rng() % 81) - 40) / 16.f};
     }
     test(p);
   }
@@ -149,7 +150,7 @@ std::vector<Scene> Scenes()
   {
     for (int x = 0; x < 8; ++x)
     {
-      float a = 7 + x * 38, b = 5 + y * 29;
+      float a = static_cast<float>(7 + x * 38), b = static_cast<float>(5 + y * 29);
       scenes.back().triangles.push_back(
           {Vec2{a, b}, Vec2{a + 10, b + 1}, Vec2{a + 2, b + 9}});
     }
@@ -162,7 +163,7 @@ static double CpuNow()
 {
   timespec t{};
   clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
-  return double(t.tv_sec) * 1e9 + t.tv_nsec;
+  return double(t.tv_sec) * 1e9 + static_cast<double>(t.tv_nsec);
 }
 static constexpr const char* Names[] = {"initial", "barycentric",
                                         "incremental"};
@@ -298,12 +299,12 @@ int main(int argc, char**)
       for (int i = 0; i < 3; ++i)
       {
         auto p = tri[i];
-        float w = 1 + i * .37f;
+        float w = 1 + static_cast<float>(i) * .37f;
         indices.push_back(clip.size());
         positions.push_back({p.x / 160 - 1, 1 - p.y / 120});
         clip.push_back({(p.x / 160 - 1) * w, (1 - p.y / 120) * w, 0, w});
         uv.push_back({i == 1 ? 1.f : i == 2 ? .5f : 0.f, i == 2 ? 1.f : 0.f});
-        light.push_back(.2f + i * .25f);
+        light.push_back(.2f + static_cast<float>(i) * .25f);
         id.push_back(2);
       }
     }

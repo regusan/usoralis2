@@ -240,8 +240,8 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
   {
     for (int x = 0; x < Framebuffer::Width; ++x)
     {
-      const Vec2 q{2 * (x + 0.5f) / Framebuffer::Width - 1,
-                   1 - 2 * (y + 0.5f) / Framebuffer::Height};
+      const Vec2 q{2 * (static_cast<float>(x) + 0.5f) / Framebuffer::Width - 1,
+                   1 - 2 * (static_cast<float>(y) + 0.5f) / Framebuffer::Height};
       Vec4 b{Edge(p[1], p[2], q) / area, Edge(p[2], p[0], q) / area,
              Edge(p[0], p[1], q) / area, 0};
       if (b.x < 0 || b.y < 0 || b.z < 0)
@@ -461,7 +461,7 @@ void RasterKernel(const RasterJob& job)
     auto span = [&](int y, int left, int right)
     {
       // 毎行、頂点2を原点として初期化し、行をまたぐ累積誤差を避ける。
-      const float py = y + 0.5f - screen[2].y, px = left + 0.5f - screen[2].x;
+      const float py = static_cast<float>(y) + 0.5f - screen[2].y, px = static_cast<float>(left) + 0.5f - screen[2].x;
       auto value = StartAttributes(planes, px, py);
       const auto dx = planes.dx;
       auto* dst = &job.target.pixels[y * Framebuffer::Width + left];

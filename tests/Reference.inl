@@ -37,8 +37,8 @@ void RasterInitialKernel(const RasterJob& job)
       for (int x = 0; x < Framebuffer::Width; ++x)
       {
         // ピクセル中心をNDC座標に変換する（画面のY軸は下向き）。
-        const Vec2 q{2 * (x + 0.5f) / Framebuffer::Width - 1,
-                     1 - 2 * (y + 0.5f) / Framebuffer::Height};
+        const Vec2 q{2 * (static_cast<float>(x) + 0.5f) / Framebuffer::Width - 1,
+                     1 - 2 * (static_cast<float>(y) + 0.5f) / Framebuffer::Height};
         // 各対辺の面積比から画面空間の重心座標を求める。
         Vec4 b{Edge(p[1], p[2], q) / area, Edge(p[2], p[0], q) / area,
                Edge(p[0], p[1], q) / area, 0};
@@ -195,7 +195,7 @@ void RasterThreeEdgeKernel(const RasterJob& job)
     };
     auto span = [&](int y, int left, int right)
     {
-      const float py = y + 0.5f, px = left + 0.5f;
+      const float py = static_cast<float>(y) + 0.5f, px = static_cast<float>(left) + 0.5f;
       float w0 = b0.dx * px + b0.dy * py + b0.base,
             w1 = b1.dx * px + b1.dy * py + b1.base;
       auto* dst = &job.target.pixels[y * Framebuffer::Width + left];

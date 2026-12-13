@@ -77,7 +77,7 @@ inline Color UvMain(const UvIn& in, const PixelUniform& u)
 {
   int x = int(in.uv.x * 8), y = int(in.uv.y * 8);
   auto gray = static_cast<uint8_t>(std::clamp(u.brightness, 0.0f, 1.0f) *
-                                   (((x + y) & 1) ? 235 : 55));
+                                   (((x + y) & 1) ? 235.0f : 55.0f));
   return {gray, gray, gray};
 }
 

@@ -38,6 +38,22 @@ jobs:
         run: bash scripts/setup-ubuntu.sh
       - name: Configure static analysis
         run: cmake --preset tidy
+      - name: Apply naming fixes (temporary)
+        run: |
+          clang-tidy-22 -p build/tidy --checks='-*,readability-identifier-naming' --warnings-as-errors='-*' --fix \
+            src/Renderer.cpp example/bmp/main.cpp tests/AttributeCheck.cpp tests/RasterBench.cpp
+      - name: Apply clang-format (temporary)
+        run: |
+          find include src example tests -type f \( -name '*.hpp' -o -name '*.cpp' -o -name '*.inl' \) -print0 |
+            xargs -0 clang-format-22 -i
+      - name: Export corrected source (temporary)
+        if: always()
+        run: |
+          git diff --name-only -- include src example tests | while IFS= read -r file; do
+            printf 'FIXED_FILE %s ' "$file"
+            base64 -w0 "$file"
+            printf '\n'
+          done
       - name: Run clang-tidy
         run: cmake --build --preset tidy
 

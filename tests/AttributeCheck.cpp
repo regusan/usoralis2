@@ -41,7 +41,8 @@ double Area(Point a, Point b, Point p)
 /// @brief 実行入口。
 int main()
 {
-  std::mt19937 rng(42);
+  // 検証結果を再現できるよう、乱数のシードを固定する。
+  std::mt19937 rng(42);  // NOLINT(bugprone-random-generator-seed)
   std::uniform_real_distribution<float> xy(-100, 400), wd(.3f, 4.f),
       attr(-2, 2);
   size_t total = 0, triangles = 0;
@@ -71,9 +72,9 @@ int main()
       light[i] = attr(rng);
       extra[i] = attr(rng);
     }
-    const double area = Area(p[0], p[1], p[2]);
+    const double TriangleArea = Area(p[0], p[1], p[2]);
     // 極端な退化近傍はカバレッジの量子化と透視除算の不安定性を分離するため除外。
-    if (std::abs(area) < 100)
+    if (std::abs(TriangleArea) < 100)
     {
       continue;
     }
@@ -97,8 +98,8 @@ int main()
           std::abort();
         }
         const Point q{x + .5, y + .5};
-        double b[] = {Area(p[1], p[2], q) / area, Area(p[2], p[0], q) / area,
-                      Area(p[0], p[1], q) / area};
+        double b[] = {Area(p[1], p[2], q) / TriangleArea, Area(p[2], p[0], q) / TriangleArea,
+                      Area(p[0], p[1], q) / TriangleArea};
         double denom = 0;
         for (int i = 0; i < 3; ++i)
         {

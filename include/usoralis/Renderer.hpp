@@ -49,7 +49,7 @@ inline Vec2 operator*(Vec2 a, float b)
 }
 
 /// @brief ピクセル入力属性の補間方式。
-enum class Interpolation
+enum class Interpolation : uint8_t
 {
   Perspective,    ///< 透視補正付き補間。
   NoPerspective,  ///< 画面空間での線形補間。

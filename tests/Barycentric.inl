@@ -72,7 +72,7 @@ void RasterBarycentricKernel(const RasterJob& job)
     };
     auto span = [&](int y, int left, int right)
     {
-      const float py = y + 0.5f, px = left + 0.5f;
+      const float py = static_cast<float>(y) + 0.5f, px = static_cast<float>(left) + 0.5f;
       float w0 = b0.dx * px + b0.dy * py + b0.base,
             w1 = b1.dx * px + b1.dy * py + b1.base;
       auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
