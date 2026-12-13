@@ -127,12 +127,12 @@ std::vector<uint16_t> SortTriangles(const glm::mat4& modelView)
 using Clock=std::chrono::steady_clock;
 using Ns=std::chrono::nanoseconds;
 long long vertexNs=0,rasterNs=0;
-void (*vertexImpl)(const detail::VertexJob&);
-void (*rasterImpl)(const detail::RasterJob&);
-void TimedVertex(const detail::VertexJob& j) {
+void (*vertexImpl)(const usoralis::detail::VertexJob&);
+void (*rasterImpl)(const usoralis::detail::RasterJob&);
+void TimedVertex(const usoralis::detail::VertexJob& j) {
   const auto t=Clock::now(); vertexImpl(j); vertexNs=std::chrono::duration_cast<Ns>(Clock::now()-t).count();
 }
-void TimedRaster(const detail::RasterJob& j) {
+void TimedRaster(const usoralis::detail::RasterJob& j) {
   const auto t=Clock::now(); rasterImpl(j); rasterNs=std::chrono::duration_cast<Ns>(Clock::now()-t).count();
 }
 size_t fragments=0;
