@@ -224,8 +224,11 @@ void Bench(const Scene& scene, const char* name,
            std::span<const Stream> varying, const Stream& pos,
            std::span<const uint16_t> indices, const Mesh& mesh)
 {
-  constexpr Kernel Kernels[] = {&RasterInitialKernel<F>,
-                                &RasterBarycentricKernel<F>, &RasterKernel<F>};
+  static constexpr Kernel Kernels[] = {
+      &RasterInitialKernel<F>,
+      &RasterBarycentricKernel<F>,
+      &RasterKernel<F>,
+  };
   PixelUniform u{1};
   Framebuffer target{};
   RasterJob job{pos, varying, indices, &u, target};
