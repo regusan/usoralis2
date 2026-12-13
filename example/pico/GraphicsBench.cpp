@@ -104,6 +104,20 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
                   int parameter, unsigned count, float width, float height,
                   int shape, int shader)
 {
+  if (!fullMode)
+  {
+    const std::string_view Test(name);
+    if ((Test == "triangle_size" && parameter != 32 && parameter != 240) ||
+        (Test == "triangle_count" && parameter != 256 && parameter != 4096) ||
+        (Test == "constant_area" && parameter != 64) ||
+        (Test == "overdraw" && parameter != 16) ||
+        (Test == "raster_stress" && parameter > 1) ||
+        (Test == "interpolation" && parameter != 0 && parameter != 3 &&
+         parameter != 6))
+    {
+      return;
+    }
+  }
   // 大量三角形でもメモリが不足しないよう、256組を上限としてインデックスを再利用する。
   static Vec2 positions[UniqueTriangles * 3];
   static Uv uvs[UniqueTriangles * 3];
@@ -266,7 +280,8 @@ constexpr auto BunnyVertexPs = MakePixelShader<BunnyVertexColor>();
 template <size_t V, size_t I>
 void DrawBunny(Framebuffer& target, float angle, int shader,
                const glm::vec3 (&positions)[V], const glm::vec3 (&normals)[V],
-               const uint16_t (&indices)[I])
+               const uint16_t (&indices)[I], float pitch = 0,
+               float distance = 3.6f, float offsetX = 0)
 {
   target.pixels.fill({24, 32, 44});
   RenderBunnyScene(
@@ -301,7 +316,8 @@ void DrawBunny(Framebuffer& target, float angle, int shader,
             break;
         }
         Draw(mesh, vs, ps, target);
-      });
+      },
+      pitch, distance, offsetX);
 }
 
 template <size_t V, size_t I>
@@ -310,13 +326,20 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
                const glm::vec3 (&positions)[V], const glm::vec3 (&normals)[V],
                const uint16_t (&indices)[I])
 {
-  // 回転条件は常に同じ12視点を通る。速度差による視点分布の偏りを防ぐ。
-  const unsigned Frames = rotate ? 12 : 1;
+  if (!fullMode &&
+      ((std::string_view(name) == "bunny_fixed" && parameter != 3) ||
+       (std::string_view(name) == "bunny_shader") ||
+       (rotate && shader != 0 && shader != 2 && shader != 5)))
+  {
+    return;
+  }
+  // 10度刻みの36視点を必ず測定する。
+  const unsigned Frames = rotate ? 36 : 1;
   auto draw = [&](bool present)
   {
     for (unsigned frame = 0; frame < Frames; ++frame)
     {
-      DrawBunny(target, frame * 30.0f, shader, positions, normals, indices);
+      DrawBunny(target, frame * 10.0f, shader, positions, normals, indices);
       if (present)
       {
         display.Present(target);
@@ -330,7 +353,7 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
       {
         draw(false);
       },
-      0, V * Frames, Frames);
+      0, V * Frames, Frames, rotate ? 36 : 30);
   Measure(
       name, parameter, "frames", Frames,
       [&]
@@ -390,11 +413,32 @@ void RunGraphics(pico::Display& display, Framebuffer& target)
   }
 }
 
-void RotateDemo(pico::Display& display, Framebuffer& target, float angle)
+void DrawDemo(Framebuffer& target, float yaw, float pitch, float distance,
+              float offsetX, int shader, int lod)
 {
-  DrawBunny(target, angle, 2, bunny::lod3::Positions, bunny::lod3::Normals,
-            bunny::lod3::Indices);
-  display.Present(target);
+  switch (lod)
+  {
+    case 2:
+      DrawBunny(target, yaw, shader, bunny::lod2::Positions,
+                bunny::lod2::Normals, bunny::lod2::Indices, pitch, distance,
+                offsetX);
+      break;
+    case 4:
+      DrawBunny(target, yaw, shader, bunny::lod4::Positions,
+                bunny::lod4::Normals, bunny::lod4::Indices, pitch, distance,
+                offsetX);
+      break;
+    case 5:
+      DrawBunny(target, yaw, shader, bunny::lod5::Positions,
+                bunny::lod5::Normals, bunny::lod5::Indices, pitch, distance,
+                offsetX);
+      break;
+    default:
+      DrawBunny(target, yaw, shader, bunny::lod3::Positions,
+                bunny::lod3::Normals, bunny::lod3::Indices, pitch, distance,
+                offsetX);
+      break;
+  }
 }
 
 }  // namespace usoralis::example::bench

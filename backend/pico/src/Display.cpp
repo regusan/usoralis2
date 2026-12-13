@@ -23,7 +23,7 @@ Display::Display(DisplayConfig config)
   spi_init(config.spi, config.baudRate);
   const auto SysHz = clock_get_hz(clk_sys);
   // 整数分周でSCKのHigh/Low幅を一定に保つ。
-  const auto Divider = std::max(1u, (SysHz + 2 * config.baudRate - 1) /
+  const auto Divider = std::max<uint32_t>(1, (SysHz + 2 * config.baudRate - 1) /
                                         (2 * config.baudRate));
   baudRate = SysHz / (2 * Divider);
   auto smConfig = lcd_tx_program_get_default_config(offset);

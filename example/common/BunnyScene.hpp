@@ -110,15 +110,21 @@ std::vector<uint16_t> SortTriangles(const glm::mat4& modelView,
 template <size_t V, size_t I, typename Render>
 void RenderBunnyScene(float angle, const glm::vec3 (&positions)[V],
                       const glm::vec3 (&normals)[V],
-                      const uint16_t (&indices)[I], Render render)
+                      const uint16_t (&indices)[I], Render render,
+                      float pitch = 0, float distance = 3.6f,
+                      float offsetX = 0)
 {
   const glm::vec3 Center(-0.0168404f, 0.1101542f, -0.00153695f);
-  const auto Rotation = glm::rotate(glm::mat4(1.0f), glm::radians(angle),
-                                    glm::vec3(0.0f, 1.0f, 0.0f));
+  const auto Rotation =
+      glm::rotate(glm::mat4(1.0f), glm::radians(pitch),
+                  glm::vec3(1.0f, 0.0f, 0.0f)) *
+      glm::rotate(glm::mat4(1.0f), glm::radians(angle),
+                  glm::vec3(0.0f, 1.0f, 0.0f));
   const auto Model = Rotation *
                      glm::scale(glm::mat4(1.0f), glm::vec3(2.0f / 0.155699f)) *
                      glm::translate(glm::mat4(1.0f), -Center);
-  const auto View = glm::lookAt(glm::vec3(0.0f, 0.18f, 3.6f), glm::vec3(0.0f),
+  const auto View = glm::lookAt(glm::vec3(offsetX, 0.18f, distance),
+                                glm::vec3(offsetX, 0.0f, 0.0f),
                                 glm::vec3(0.0f, 1.0f, 0.0f));
   const auto Projection =
       glm::perspective(glm::radians(40.0f),

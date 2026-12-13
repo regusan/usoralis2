@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <vector>
+#include <cstring>
 
 namespace usoralis::example::bench
 {
@@ -31,21 +32,51 @@ struct Result
 inline std::vector<Result> results;
 inline uint32_t systemHz;
 inline uint32_t spiHz;
+inline uint32_t flashHz;
+inline uint32_t hardwareSpiHz;
+inline uint32_t qmiTiming;
+inline bool fullMode = false;
+inline uint64_t benchmarkDeadline = 0;
+inline unsigned skippedCases = 0;
+
+inline void PrintRow(const Result& r, const char* prefix)
+{
+  printf("%s%s,%d,%s,%d,%llu,%llu,%llu,%llu,%llu,%lu,%lu,%lu\n", prefix, r.name,
+         r.parameter, r.unit, r.repeat,
+         static_cast<unsigned long long>(r.elapsedUs),
+         static_cast<unsigned long long>(r.iterations),
+         static_cast<unsigned long long>(r.work),
+         static_cast<unsigned long long>(r.pixels),
+         static_cast<unsigned long long>(r.vertices),
+         static_cast<unsigned long>(r.frames),
+         static_cast<unsigned long>(r.xipHits),
+         static_cast<unsigned long>(r.xipAccesses));
+}
 
 // workは1回の呼び出し当たりの演算数、バイト数、またはフレーム数。
 template <class F>
 void Measure(const char* name, int parameter, const char* unit, uint64_t work,
              F run, uint64_t pixels = 0, uint64_t vertices = 0,
-             uint32_t frames = 0)
+             uint32_t frames = 0, uint32_t minFrames = 30)
 {
-  printf("BENCH_CASE,%s,%d\n", name, parameter);
+  if (!fullMode && benchmarkDeadline && time_us_64() >= benchmarkDeadline)
+  {
+    ++skippedCases;
+    return;
+  }
+  printf("BENCH_CASE,%s,%d,%s\n", name, parameter, unit);
   stdio_flush();
-  auto until = time_us_64() + 1000000;
+  const uint64_t Warmup = fullMode ? 1000000 : 10000;
+  const uint64_t Duration = fullMode ? 2000000 : (frames ? 100000 : 50000);
+  const unsigned Repeats = fullMode || !frames ? 3 : 1;
+  auto until = time_us_64() + Warmup;
+  uint64_t warmed = 0;
   do
   {
     run();
-  } while (time_us_64() < until);
-  for (int repeat = 0; repeat < 3; ++repeat)
+    warmed += frames;
+  } while (time_us_64() < until || (frames && warmed < 3));
+  for (int repeat = 0; repeat < static_cast<int>(Repeats); ++repeat)
   {
     xip_ctrl_hw->ctr_hit = 0;
     xip_ctrl_hw->ctr_acc = 0;
@@ -55,21 +86,28 @@ void Measure(const char* name, int parameter, const char* unit, uint64_t work,
     {
       run();
       ++iterations;
-    } while (time_us_64() - Start < 2000000);
+    } while (time_us_64() - Start < Duration ||
+             (frames && iterations * frames < minFrames));
     const auto Elapsed = time_us_64() - Start;
     const uint32_t Hits = xip_ctrl_hw->ctr_hit;
     const uint32_t Accesses = xip_ctrl_hw->ctr_acc;
     results.push_back({name, parameter, unit, repeat, Elapsed, iterations, work,
                        pixels, vertices, frames, Hits, Accesses});
+    PrintRow(results.back(), "BENCH_SAMPLE,");
   }
 }
 
 inline void PrintResults()
 {
-  printf("BENCH_INFO,sys_hz=%lu,spi_hz=%lu,width=%d,height=%d,cores=1\n",
+  printf("BENCH_INFO,sys_hz=%lu,spi_hz=%lu,flash_hz=%lu,hw_spi_hz=%lu,"
+         "qmi_timing=0x%08lx,width=%d,height=%d,cores=1,format=RGB565,"
+         "mode=%s,skipped=%u\n",
          static_cast<unsigned long>(systemHz),
-         static_cast<unsigned long>(spiHz), Framebuffer::Width,
-         Framebuffer::Height);
+         static_cast<unsigned long>(spiHz),
+         static_cast<unsigned long>(flashHz),
+         static_cast<unsigned long>(hardwareSpiHz),
+         static_cast<unsigned long>(qmiTiming), Framebuffer::Width,
+         Framebuffer::Height, fullMode ? "full" : "quick", skippedCases);
   printf("BENCH_BEGIN,1,%u\n", static_cast<unsigned>(results.size()));
   puts(
       "name,parameter,unit,repeat,elapsed_us,iterations,work_per_iteration,"
@@ -77,16 +115,7 @@ inline void PrintResults()
       "xip_hits,xip_accesses");
   for (const auto& r : results)
   {
-    printf("%s,%d,%s,%d,%llu,%llu,%llu,%llu,%llu,%lu,%lu,%lu\n", r.name,
-           r.parameter, r.unit, r.repeat,
-           static_cast<unsigned long long>(r.elapsedUs),
-           static_cast<unsigned long long>(r.iterations),
-           static_cast<unsigned long long>(r.work),
-           static_cast<unsigned long long>(r.pixels),
-           static_cast<unsigned long long>(r.vertices),
-           static_cast<unsigned long>(r.frames),
-           static_cast<unsigned long>(r.xipHits),
-           static_cast<unsigned long>(r.xipAccesses));
+    PrintRow(r, "");
   }
   puts("BENCH_END");
   stdio_flush();
@@ -95,6 +124,7 @@ inline void PrintResults()
 void RunCpuMemory();
 void RunDisplay(pico::Display& display, Framebuffer& target);
 void RunGraphics(pico::Display& display, Framebuffer& target);
-void RotateDemo(pico::Display& display, Framebuffer& target, float angle);
+void DrawDemo(Framebuffer& target, float yaw, float pitch, float distance,
+              float offsetX, int shader, int lod);
 
 }  // namespace usoralis::example::bench

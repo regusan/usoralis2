@@ -447,6 +447,11 @@ void RunCpuMemory()
       XIP_NOCACHE_NOALLOC_BASE);
   for (unsigned bytes = 1024; bytes <= sizeof(FlashData); bytes *= 2)
   {
+    if (!fullMode && bytes != 4096 && bytes != 16384 && bytes != 65536 &&
+        bytes != 262144)
+    {
+      continue;
+    }
     const auto Count = bytes / 4;
     Measure("flash_cached", bytes, "bytes", bytes,
             [&]
