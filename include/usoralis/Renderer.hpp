@@ -15,7 +15,7 @@
 #endif
 #define USORALIS_INTERPOLATION(Mode)
 #else
-#define USORALIS_INTERPOLATION(Mode) [[=Mode]]
+#define USORALIS_INTERPOLATION(Mode) [[= Mode]]
 #endif
 
 namespace usoralis
@@ -64,8 +64,8 @@ using Stream = detail::Stream;
 struct Mesh
 {
   std::span<const Stream> attributes;  ///< 頂点属性のSoAビュー。
-  std::span<const uint16_t> indices;  ///< 三角形のインデックス列。
-  size_t vertexCount;  ///< 頂点数。
+  std::span<const uint16_t> indices;   ///< 三角形のインデックス列。
+  size_t vertexCount;                  ///< 頂点数。
 };
 
 /// @brief RGB888の出力色。

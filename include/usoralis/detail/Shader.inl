@@ -82,21 +82,23 @@ constexpr AttributeDesc DescribeField(std::string_view name)
 template <class T>
 consteval auto Describe()
 {
-  constexpr auto count = []
+  constexpr auto Count = []
   {
     size_t n = 0;
-    Fields<T>([&]<auto, Interpolation>(std::string_view)
-    {
-      ++n;
-    });
+    Fields<T>(
+        [&]<auto, Interpolation>(std::string_view)
+        {
+          ++n;
+        });
     return n;
   }();
-  std::array<AttributeDesc, count> result{};
+  std::array<AttributeDesc, Count> result{};
   size_t i = 0;
-  Fields<T>([&]<auto M, Interpolation>(std::string_view name)
-  {
-    result[i++] = DescribeField<MemberType<T, M>>(name);
-  });
+  Fields<T>(
+      [&]<auto M, Interpolation>(std::string_view name)
+      {
+        result[i++] = DescribeField<MemberType<T, M>>(name);
+      });
   return result;
 }
 /// @brief 型ごとの静的な属性記述子配列。
@@ -123,10 +125,11 @@ T Gather(std::span<const Stream> streams, size_t vertex)
   T value{};
   size_t i = 0;
   // メンバーごとに静的展開。HASH検索は行わない。
-  Fields<T>([&]<auto M, Interpolation>(std::string_view)
-  {
-    value.*M = Load<MemberType<T, M>>(streams[i++], vertex);
-  });
+  Fields<T>(
+      [&]<auto M, Interpolation>(std::string_view)
+      {
+        value.*M = Load<MemberType<T, M>>(streams[i++], vertex);
+      });
   return value;
 }
 
@@ -159,23 +162,23 @@ void VertexKernel(const VertexJob& job)
     Out out = Main(Gather<In>(job.input, v), uniform);
     // VertexOutをメンバーごとに分解し、必要な出力先にSoA形式で書き込む。
     size_t i = 0;
-    Fields<Out>([&]<auto M, Interpolation>(std::string_view)
-    {
-      // 未使用出力にはバッファを確保せず、書き込みもしない
-      if (auto* dst = job.output[i++])
-      {
-        std::memcpy(dst + v * sizeof(out.*M), &(out.*M), sizeof(out.*M));
-      }
-    });
+    Fields<Out>(
+        [&]<auto M, Interpolation>(std::string_view)
+        {
+          // 未使用出力にはバッファを確保せず、書き込みもしない
+          if (auto* dst = job.output[i++])
+          {
+            std::memcpy(dst + v * sizeof(out.*M), &(out.*M), sizeof(out.*M));
+          }
+        });
   }
 }
 
 /// @brief 補間に必要な演算を持つ型。整数はFlatのみ許可。
 template <class T>
 concept Interpolatable = !std::is_integral_v<T> && !std::is_enum_v<T> &&
-                         requires(T a, T b, T c, float w)
-                         {
-                           { a* w + b* w + c* w } -> std::convertible_to<T>;
+                         requires(T a, T b, T c, float w) {
+                           { a * w + b * w + c * w } -> std::convertible_to<T>;
                          };
 
 // PS入力Tの各属性を、三角形の3頂点の値と重心座標から補間する。
@@ -185,24 +188,25 @@ template <class T>
 T Interpolate(const std::array<T, 3>& values, Vec4 linear, Vec4 perspective)
 {
   T in{};
-  Fields<T>([&]<auto M, Interpolation Mode>(std::string_view)
-  {
-    // 補間方式はテンプレート引数。実行時のモード分岐は不要。
-    if constexpr (Mode == Flat)
-    {
-      // 基準頂点（インデックス順の第1頂点）の値をそのまま渡す。
-      in.*M = values[0].*M;
-    }
-    else
-    {
-      static_assert(Interpolatable<MemberType<T, M>>,
-                    "Non-Flat varying must support weighted addition");
-      // 属性に対応する重心座標を選び、3頂点の重み付き和を求める。
-      const auto b = Mode == Perspective ? perspective : linear;
-      in.*M =
-          (values[0].*M) * b.x + (values[1].*M) * b.y + (values[2].*M) * b.z;
-    }
-  });
+  Fields<T>(
+      [&]<auto M, Interpolation Mode>(std::string_view)
+      {
+        // 補間方式はテンプレート引数。実行時のモード分岐は不要。
+        if constexpr (Mode == Flat)
+        {
+          // 基準頂点（インデックス順の第1頂点）の値をそのまま渡す。
+          in.*M = values[0].*M;
+        }
+        else
+        {
+          static_assert(Interpolatable<MemberType<T, M>>,
+                        "Non-Flat varying must support weighted addition");
+          // 属性に対応する重心座標を選び、3頂点の重み付き和を求める。
+          const auto B = Mode == Perspective ? perspective : linear;
+          in.*M = (values[0].*M) * B.x + (values[1].*M) * B.y +
+                  (values[2].*M) * B.z;
+        }
+      });
   return in;
 }
 
@@ -212,10 +216,11 @@ template <class T>
 consteval bool HasPerspective()
 {
   bool found = false;
-  Fields<T>([&]<auto, Interpolation Mode>(std::string_view)
-  {
-    found |= Mode == Perspective;
-  });
+  Fields<T>(
+      [&]<auto, Interpolation Mode>(std::string_view)
+      {
+        found |= Mode == Perspective;
+      });
   return found;
 }
 

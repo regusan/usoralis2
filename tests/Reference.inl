@@ -17,17 +17,17 @@ void RasterInitialKernel(const RasterJob& job)
     std::array<In, 3> values;
     for (size_t i = 0; i < 3; ++i)
     {
-      const auto v = job.indices[t + i];
-      const auto clip = Load<Vec4>(job.position, v);
+      const auto V = job.indices[t + i];
+      const auto Clip = Load<Vec4>(job.position, V);
       // 透視除算でクリップ座標をNDCへ変換する。クリッピングは未実装。
-      invW[i] = 1.0f / clip.w;
-      p[i] = {clip.x * invW[i], clip.y * invW[i]};
+      invW[i] = 1.0f / Clip.w;
+      p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
       // VSの全出力ではなく、PSが要求する属性だけ読み出す。
-      values[i] = Gather<In>(job.varying, v);
+      values[i] = Gather<In>(job.varying, V);
     }
     // 符号付き面積が0の退化三角形は描画しない。
-    const float area = Edge(p[0], p[1], p[2]);
-    if (area == 0)
+    const float Area = Edge(p[0], p[1], p[2]);
+    if (Area == 0)
     {
       continue;
     }
@@ -37,11 +37,12 @@ void RasterInitialKernel(const RasterJob& job)
       for (int x = 0; x < Framebuffer::Width; ++x)
       {
         // ピクセル中心をNDC座標に変換する（画面のY軸は下向き）。
-        const Vec2 q{2 * (static_cast<float>(x) + 0.5f) / Framebuffer::Width - 1,
-                     1 - 2 * (static_cast<float>(y) + 0.5f) / Framebuffer::Height};
+        const Vec2 Q{
+            2 * (static_cast<float>(x) + 0.5f) / Framebuffer::Width - 1,
+            1 - 2 * (static_cast<float>(y) + 0.5f) / Framebuffer::Height};
         // 各対辺の面積比から画面空間の重心座標を求める。
-        Vec4 b{Edge(p[1], p[2], q) / area, Edge(p[2], p[0], q) / area,
-               Edge(p[0], p[1], q) / area, 0};
+        Vec4 b{Edge(p[1], p[2], Q) / Area, Edge(p[2], p[0], Q) / Area,
+               Edge(p[0], p[1], Q) / Area, 0};
         // 重心座標のいずれかが負なら三角形の外側。
         if (b.x < 0 || b.y < 0 || b.z < 0)
         {
@@ -52,8 +53,8 @@ void RasterInitialKernel(const RasterJob& job)
         if constexpr (HasPerspective<In>())
         {
           // 各重心座標を1/wで重み付けし、合計で正規化する。
-          const float w = b.x * invW[0] + b.y * invW[1] + b.z * invW[2];
-          corrected = {b.x * invW[0] / w, b.y * invW[1] / w, b.z * invW[2] / w,
+          const float W = b.x * invW[0] + b.y * invW[1] + b.z * invW[2];
+          corrected = {b.x * invW[0] / W, b.y * invW[1] / W, b.z * invW[2] / W,
                        0};
         }
         // PixelInを補間で生成し、PSを実行してRGBを書き込む。深度テストは未実装。
@@ -70,8 +71,8 @@ void RasterInitialKernel(const RasterJob& job)
 template <class Span>
 void WalkScanline(const CoverageSetup& s, Span span)
 {
-  const auto box = s.box;
-  if (box.x0 >= box.x1 || box.y0 >= box.y1)
+  const auto Box = s.box;
+  if (Box.x0 >= Box.x1 || Box.y0 >= Box.y1)
   {
     return;
   }
@@ -79,30 +80,30 @@ void WalkScanline(const CoverageSetup& s, Span span)
   std::array<int32_t, 3> row{};
   for (int i = 0; i < 3; ++i)
   {
-    const auto e = s.edge[i];
-    row[i] = e.b * box.y0 + e.c;
-    if (e.a > 0)
+    const auto E = s.edge[i];
+    row[i] = E.b * Box.y0 + E.c;
+    if (E.a > 0)
     {
-      walkers[i].Init(-row[i], -e.b, e.a);
+      walkers[i].Init(-row[i], -E.b, E.a);
     }
-    else if (e.a < 0)
+    else if (E.a < 0)
     {
-      walkers[i].Init(row[i], e.b, -e.a);
+      walkers[i].Init(row[i], E.b, -E.a);
     }
   }
-  for (int y = box.y0; y < box.y1; ++y)
+  for (int y = Box.y0; y < Box.y1; ++y)
   {
-    int left = box.x0, right = box.x1;
+    int left = Box.x0, right = Box.x1;
     bool valid = true;
     for (int i = 0; i < 3; ++i)
     {
-      const auto e = s.edge[i];
-      if (e.a > 0)
+      const auto E = s.edge[i];
+      if (E.a > 0)
       {
         left = MaxInt(left, walkers[i].Lower());
         walkers[i].Advance();
       }
-      else if (e.a < 0)
+      else if (E.a < 0)
       {
         right = MinInt(right, walkers[i].Upper() + 1);
         walkers[i].Advance();
@@ -110,7 +111,7 @@ void WalkScanline(const CoverageSetup& s, Span span)
       else
       {
         valid &= row[i] >= 0;
-        row[i] += e.b;
+        row[i] += E.b;
       }
     }
     if (valid && left < right)
@@ -136,27 +137,26 @@ void RasterThreeEdgeKernel(const RasterJob& job)
     bool valid = true;
     for (int i = 0; i < 3; ++i)
     {
-      const auto v = job.indices[t + i];
-      const auto clip = Load<Vec4>(job.position, v);
+      const auto V = job.indices[t + i];
+      const auto Clip = Load<Vec4>(job.position, V);
       // 実験版では正の有限wのみ対応。近面クリッピングは未実装。
-      if (!(clip.w > 0 && clip.w <= 3.402823466e38f))
+      if (!(Clip.w > 0 && Clip.w <= 3.402823466e38f))
       {
         valid = false;
         break;
       }
-      invW[i] = 1.0f / clip.w;
-      p[i] = {clip.x * invW[i], clip.y * invW[i]};
+      invW[i] = 1.0f / Clip.w;
+      p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
       screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
                    (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
       // 非有限座標は描画しない。
       if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
-            screen[i].y >= -3.402823466e38f &&
-            screen[i].y <= 3.402823466e38f))
+            screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
       {
         valid = false;
         break;
       }
-      values[i] = Gather<In>(job.varying, v);
+      values[i] = Gather<In>(job.varying, V);
     }
     if (!valid)
     {
@@ -173,37 +173,38 @@ void RasterThreeEdgeKernel(const RasterJob& job)
     {
       continue;
     }
-    const float area = Edge(screen[0], screen[1], screen[2]);
-    if (area == 0)
+    const float Area = Edge(screen[0], screen[1], screen[2]);
+    if (Area == 0)
     {
       continue;
     }
-    const float invArea = 1.0f / area;
-    const auto b0 = MakeWeightPlane(screen[1], screen[2], invArea);
-    const auto b1 = MakeWeightPlane(screen[2], screen[0], invArea);
+    const float InvArea = 1.0f / Area;
+    const auto B0 = MakeWeightPlane(screen[1], screen[2], InvArea);
+    const auto B1 = MakeWeightPlane(screen[2], screen[0], InvArea);
     auto shade = [&](Color* dst, float w0, float w1)
     {
-      const Vec4 b{w0, w1, 1.0f - w0 - w1, 0};
-      Vec4 corrected = b;
+      const Vec4 B{w0, w1, 1.0f - w0 - w1, 0};
+      Vec4 corrected = B;
       if constexpr (HasPerspective<In>())
       {
-        const float n0 = b.x * invW[0], n1 = b.y * invW[1], n2 = b.z * invW[2];
-        const float r = 1.0f / (n0 + n1 + n2);
-        corrected = {n0 * r, n1 * r, n2 * r, 0};
+        const float N0 = B.x * invW[0], N1 = B.y * invW[1], N2 = B.z * invW[2];
+        const float R = 1.0f / (N0 + N1 + N2);
+        corrected = {N0 * R, N1 * R, N2 * R, 0};
       }
-      *dst = Main(Interpolate(values, b, corrected), uniform);
+      *dst = Main(Interpolate(values, B, corrected), uniform);
     };
     auto span = [&](int y, int left, int right)
     {
-      const float py = static_cast<float>(y) + 0.5f, px = static_cast<float>(left) + 0.5f;
-      float w0 = b0.dx * px + b0.dy * py + b0.base,
-            w1 = b1.dx * px + b1.dy * py + b1.base;
+      const float Py = static_cast<float>(y) + 0.5f,
+                  Px = static_cast<float>(left) + 0.5f;
+      float w0 = B0.dx * Px + B0.dy * Py + B0.base,
+            w1 = B1.dx * Px + B1.dy * Py + B1.base;
       auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
       for (int x = left; x < right; ++x)
       {
         shade(dst++, w0, w1);
-        w0 += b0.dx;
-        w1 += b1.dx;
+        w0 += B0.dx;
+        w1 += B1.dx;
       }
     };
     WalkScanline(coverage, span);

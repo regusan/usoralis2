@@ -13,27 +13,26 @@ void RasterBarycentricKernel(const RasterJob& job)
     bool valid = true;
     for (int i = 0; i < 3; ++i)
     {
-      const auto v = job.indices[t + i];
-      const auto clip = Load<Vec4>(job.position, v);
+      const auto V = job.indices[t + i];
+      const auto Clip = Load<Vec4>(job.position, V);
       // 実験版では正の有限w
-      if (!(clip.w > 0 && clip.w <= 3.402823466e38f))
+      if (!(Clip.w > 0 && Clip.w <= 3.402823466e38f))
       {
         valid = false;
         break;
       }
-      invW[i] = 1.0f / clip.w;
-      p[i] = {clip.x * invW[i], clip.y * invW[i]};
+      invW[i] = 1.0f / Clip.w;
+      p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
       screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
                    (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
       // 非有限座
       if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
-            screen[i].y >= -3.402823466e38f &&
-            screen[i].y <= 3.402823466e38f))
+            screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
       {
         valid = false;
         break;
       }
-      values[i] = Gather<In>(job.varying, v);
+      values[i] = Gather<In>(job.varying, V);
     }
     if (!valid)
     {
@@ -50,37 +49,38 @@ void RasterBarycentricKernel(const RasterJob& job)
     {
       continue;
     }
-    const float area = Edge(screen[0], screen[1], screen[2]);
-    if (area == 0)
+    const float Area = Edge(screen[0], screen[1], screen[2]);
+    if (Area == 0)
     {
       continue;
     }
-    const float invArea = 1.0f / area;
-    const auto b0 = MakeWeightPlane(screen[1], screen[2], invArea);
-    const auto b1 = MakeWeightPlane(screen[2], screen[0], invArea);
+    const float InvArea = 1.0f / Area;
+    const auto B0 = MakeWeightPlane(screen[1], screen[2], InvArea);
+    const auto B1 = MakeWeightPlane(screen[2], screen[0], InvArea);
     auto shade = [&](Color* dst, float w0, float w1)
     {
-      const Vec4 b{w0, w1, 1.0f - w0 - w1, 0};
-      Vec4 corrected = b;
+      const Vec4 B{w0, w1, 1.0f - w0 - w1, 0};
+      Vec4 corrected = B;
       if constexpr (HasPerspective<In>())
       {
-        const float n0 = b.x * invW[0], n1 = b.y * invW[1], n2 = b.z * invW[2];
-        const float r = 1.0f / (n0 + n1 + n2);
-        corrected = {n0 * r, n1 * r, n2 * r, 0};
+        const float N0 = B.x * invW[0], N1 = B.y * invW[1], N2 = B.z * invW[2];
+        const float R = 1.0f / (N0 + N1 + N2);
+        corrected = {N0 * R, N1 * R, N2 * R, 0};
       }
-      *dst = Main(Interpolate(values, b, corrected), uniform);
+      *dst = Main(Interpolate(values, B, corrected), uniform);
     };
     auto span = [&](int y, int left, int right)
     {
-      const float py = static_cast<float>(y) + 0.5f, px = static_cast<float>(left) + 0.5f;
-      float w0 = b0.dx * px + b0.dy * py + b0.base,
-            w1 = b1.dx * px + b1.dy * py + b1.base;
+      const float Py = static_cast<float>(y) + 0.5f,
+                  Px = static_cast<float>(left) + 0.5f;
+      float w0 = B0.dx * Px + B0.dy * Py + B0.base,
+            w1 = B1.dx * Px + B1.dy * Py + B1.base;
       auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
       for (int x = left; x < right; ++x)
       {
         shade(dst++, w0, w1);
-        w0 += b0.dx;
-        w1 += b1.dx;
+        w0 += B0.dx;
+        w1 += B1.dx;
       }
     };
     WalkScanline2(coverage, span);

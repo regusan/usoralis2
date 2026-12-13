@@ -49,8 +49,8 @@ int main()
   double maxError[4]{};
   Framebuffer fb;
   std::vector<MixedIn> samples;
-  const CaptureUniform uniform{&samples};
-  const uint16_t indices[] = {0, 1, 2};
+  const CaptureUniform Uniform{&samples};
+  const uint16_t Indices[] = {0, 1, 2};
   for (int test = 0; test < 300; ++test)
   {
     Vec4 clip[3];
@@ -62,8 +62,8 @@ int main()
     std::array<Point, 3> p;
     for (int i = 0; i < 3; ++i)
     {
-      const float x = xy(rng), y = xy(rng), w = wd(rng);
-      clip[i] = {(x / 160 - 1) * w, (1 - y / 120) * w, 0, w};
+      const float X = xy(rng), Y = xy(rng), W = wd(rng);
+      clip[i] = {(X / 160 - 1) * W, (1 - Y / 120) * W, 0, W};
       invW[i] = 1.f / clip[i].w;
       screen[i] = {(clip[i].x * invW[i] + 1) * 160,
                    (1 - clip[i].y * invW[i]) * 120};
@@ -83,54 +83,57 @@ int main()
     {
       std::abort();
     }
-    const Stream vary[] = {SoA("uv", uv), SoA("light", light),
+    const Stream Vary[] = {SoA("uv", uv), SoA("light", light),
                            SoA("extra", extra), SoA("id", id)};
-    const RasterJob job{SoA("clipPosition", clip), vary, indices, &uniform, fb};
+    const RasterJob Job{SoA("clipPosition", clip), Vary, Indices, &Uniform, fb};
     samples.clear();
-    RasterKernel<CaptureMain>(job);
+    RasterKernel<CaptureMain>(Job);
     size_t k = 0;
-    WalkScanline2(coverage, [&](int y, int l, int r)
-    {
-      for (int x = l; x < r; ++x)
-      {
-        if (k >= samples.size())
+    WalkScanline2(
+        coverage,
+        [&](int y, int l, int r)
         {
-          std::abort();
-        }
-        const Point q{x + .5, y + .5};
-        double b[] = {Area(p[1], p[2], q) / TriangleArea, Area(p[2], p[0], q) / TriangleArea,
-                      Area(p[0], p[1], q) / TriangleArea};
-        double denom = 0;
-        for (int i = 0; i < 3; ++i)
-        {
-          denom += b[i] * invW[i];
-        }
-        double expected[4]{};
-        for (int i = 0; i < 3; ++i)
-        {
-          const double h = b[i] * invW[i] / denom;
-          expected[0] += uv[i].x * h;
-          expected[1] += uv[i].y * h;
-          expected[2] += light[i] * b[i];
-          expected[3] += extra[i] * h;
-        }
-        const auto s = samples[k++];
-        double actual[] = {s.uv.x, s.uv.y, s.light, s.extra};
-        for (int i = 0; i < 4; ++i)
-        {
-          double e = std::abs(actual[i] - expected[i]);
-          maxError[i] = std::max(maxError[i], e);
-          if (!std::isfinite(e) || e > 0.002 * (1 + std::abs(expected[i])))
+          for (int x = l; x < r; ++x)
           {
-            std::abort();
+            if (k >= samples.size())
+            {
+              std::abort();
+            }
+            const Point Q{x + .5, y + .5};
+            double b[] = {Area(p[1], p[2], Q) / TriangleArea,
+                          Area(p[2], p[0], Q) / TriangleArea,
+                          Area(p[0], p[1], Q) / TriangleArea};
+            double denom = 0;
+            for (int i = 0; i < 3; ++i)
+            {
+              denom += b[i] * invW[i];
+            }
+            double expected[4]{};
+            for (int i = 0; i < 3; ++i)
+            {
+              const double H = b[i] * invW[i] / denom;
+              expected[0] += uv[i].x * H;
+              expected[1] += uv[i].y * H;
+              expected[2] += light[i] * b[i];
+              expected[3] += extra[i] * H;
+            }
+            const auto S = samples[k++];
+            double actual[] = {S.uv.x, S.uv.y, S.light, S.extra};
+            for (int i = 0; i < 4; ++i)
+            {
+              double e = std::abs(actual[i] - expected[i]);
+              maxError[i] = std::max(maxError[i], e);
+              if (!std::isfinite(e) || e > 0.002 * (1 + std::abs(expected[i])))
+              {
+                std::abort();
+              }
+            }
+            if (S.id != 31)
+            {
+              std::abort();
+            }
           }
-        }
-        if (s.id != 31)
-        {
-          std::abort();
-        }
-      }
-    });
+        });
     if (k != samples.size())
     {
       std::abort();

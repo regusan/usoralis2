@@ -78,8 +78,8 @@ void Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
     }
   }
   // 2. Mesh → VS: 必要な属性を検索し、VertexInの宣言順に並べる。
-  const auto vertexInput = Link(mesh.attributes, vs.shader.input);
-  for (const auto& stream : vertexInput)
+  const auto VertexInput = Link(mesh.attributes, vs.shader.input);
+  for (const auto& stream : VertexInput)
   {
     if (stream.count < mesh.vertexCount || (mesh.vertexCount && !stream.data))
     {
@@ -94,7 +94,7 @@ void Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
     outputs.push_back({desc, nullptr, mesh.vertexCount});
   }
   // clipPositionはPSが要求しなくてもラスタライザに必須。
-  const auto position = Find(outputs, DescribeField<Vec4>("clipPosition"));
+  const auto Position = Find(outputs, DescribeField<Vec4>("clipPosition"));
   std::vector<size_t> slots;
   for (auto desc : ps.shader.input)
   {
@@ -107,30 +107,30 @@ void Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
   // サンプルではvectorでMesh全体分を確保する。実機向けの固定バッファ化は未実装。
   auto allocate = [&](size_t slot)
   {
-    const auto size = outputs[slot].desc.size;
-    if (mesh.vertexCount > std::numeric_limits<size_t>::max() / size)
+    const auto Size = outputs[slot].desc.size;
+    if (mesh.vertexCount > std::numeric_limits<size_t>::max() / Size)
     {
       throw std::runtime_error("varying buffer size overflow");
     }
-    storage[slot].resize(mesh.vertexCount * size);
+    storage[slot].resize(mesh.vertexCount * Size);
     write[slot] = storage[slot].data();
     outputs[slot].data = write[slot];
   };
-  allocate(position);
+  allocate(Position);
   for (auto slot : slots)
   {
-    if (slot != position)
+    if (slot != Position)
     {
       allocate(slot);
     }
   }
   // PS入力順に並べた読み出し用ストリームを作る。
-  const auto pixelInput = Link(outputs, ps.shader.input);
+  const auto PixelInput = Link(outputs, ps.shader.input);
 
   // 5. カーネル実行: 頂点処理完了後、同じ中間SoAをラスタカーネルから参照する。
-  vs.shader.execute({vertexInput, write, mesh.vertexCount, vs.uniform});
+  vs.shader.execute({VertexInput, write, mesh.vertexCount, vs.uniform});
   ps.shader.execute(
-      {outputs[position], pixelInput, mesh.indices, ps.uniform, target});
+      {outputs[Position], PixelInput, mesh.indices, ps.uniform, target});
 }
 
 }  // namespace usoralis

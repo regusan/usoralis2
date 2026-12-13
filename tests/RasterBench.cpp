@@ -54,14 +54,16 @@ void CheckCoverage()
     a.fill(0);
     b.fill(0);
     ref.fill(0);
-    WalkScanline(s, [&](int y, int l, int r)
-    {
-      mark(a, y, l, r);
-    });
-    WalkScanline2(s, [&](int y, int l, int r)
-    {
-      mark(b, y, l, r);
-    });
+    WalkScanline(s,
+                 [&](int y, int l, int r)
+                 {
+                   mark(a, y, l, r);
+                 });
+    WalkScanline2(s,
+                  [&](int y, int l, int r)
+                  {
+                    mark(b, y, l, r);
+                  });
     for (int y = s.box.y0; y < s.box.y1; ++y)
     {
       for (int x = s.box.x0; x < s.box.x1; ++x)
@@ -86,7 +88,8 @@ void CheckCoverage()
     Tri p;
     for (auto& v : p)
     {
-      v = {static_cast<float>(d(rng)) / 16.f, static_cast<float>(d(rng)) / 16.f};
+      v = {static_cast<float>(d(rng)) / 16.f,
+           static_cast<float>(d(rng)) / 16.f};
     }
     test(p);
   }
@@ -114,10 +117,11 @@ void CheckCoverage()
   {
     CoverageSetup s;
     SetupCoverage(p, s);
-    WalkScanline2(s, [&](int y, int l, int r)
-    {
-      mark(a, y, l, r);
-    });
+    WalkScanline2(s,
+                  [&](int y, int l, int r)
+                  {
+                    mark(a, y, l, r);
+                  });
   }
   for (int y = 0; y < 240; ++y)
   {
@@ -150,7 +154,8 @@ std::vector<Scene> Scenes()
   {
     for (int x = 0; x < 8; ++x)
     {
-      float a = static_cast<float>(7 + x * 38), b = static_cast<float>(5 + y * 29);
+      float a = static_cast<float>(7 + x * 38),
+            b = static_cast<float>(5 + y * 29);
       scenes.back().triangles.push_back(
           {Vec2{a, b}, Vec2{a + 10, b + 1}, Vec2{a + 2, b + 9}});
     }
@@ -219,8 +224,8 @@ void Bench(const Scene& scene, const char* name,
            std::span<const Stream> varying, const Stream& pos,
            std::span<const uint16_t> indices, const Mesh& mesh)
 {
-  const Kernel kernels[] = {&RasterInitialKernel<F>,
-                            &RasterBarycentricKernel<F>, &RasterKernel<F>};
+  constexpr Kernel Kernels[] = {&RasterInitialKernel<F>,
+                                &RasterBarycentricKernel<F>, &RasterKernel<F>};
   PixelUniform u{1};
   Framebuffer target{};
   RasterJob job{pos, varying, indices, &u, target};
@@ -258,19 +263,19 @@ void Bench(const Scene& scene, const char* name,
   };
   auto raster = [&](int k)
   {
-    kernels[k](job);
+    Kernels[k](job);
     asm volatile("" : : "g"(&target) : "memory");
   };
   auto n = verify("raster", raster);
   Measure(scene, name, "raster", n, raster);
   // Draw全体は元のVertexMainを使い、3方式とも同一のMesh/Uniform/VSを使用。
-  const VertexUniform vu{0, 2};
-  constexpr auto pixel = MakePixelShader<F>();
+  const VertexUniform Vu{0, 2};
+  constexpr auto Pixel = MakePixelShader<F>();
   auto draw = [&](int k)
   {
-    auto ps = pixel(u);
-    ps.shader.execute = kernels[k];
-    Draw(mesh, Vertex(vu), ps, target);
+    auto ps = Pixel(u);
+    ps.shader.execute = Kernels[k];
+    Draw(mesh, Vertex(Vu), ps, target);
     asm volatile("" : : "g"(&target) : "memory");
   };
   n = verify("draw", draw);

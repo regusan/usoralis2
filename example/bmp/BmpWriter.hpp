@@ -98,8 +98,8 @@ inline std::expected<void, BmpError> WriteBmp24(const char* path,
   }
   if (width > static_cast<std::uint32_t>(
                   std::numeric_limits<std::int32_t>::max()) ||
-      height > static_cast<std::uint32_t>(
-                   std::numeric_limits<std::int32_t>::max()))
+      height >
+          static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()))
   {
     return std::unexpected(BmpError::DimensionOverflow);
   }
