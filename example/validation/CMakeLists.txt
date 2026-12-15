@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.30)
 project(uSoralis2Validation LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 include(CTest)
 
 function(add_renderer)
