@@ -220,8 +220,9 @@ inline WeightPlane MakeWeightPlane(Vec2 a, Vec2 b, float invArea)
   return {Dx, Dy, (a.x * b.y - a.y * b.x) * invArea};
 }
 /// @brief NDC深度をD16で比較し、必要なら直ちに更新する。
-template <bool Write>
-inline bool TestDepth(uint16_t* depth, float z, uint16_t& value)
+template <bool Write, bool Default = true>
+inline bool TestDepth(uint16_t* depth, float z, uint16_t& value,
+                      const DepthOperation& op = {})
 {
   // クリップ範囲外と非有限値は書き込まない。
   if (!(z >= -1.0f && z <= 1.0f))
@@ -229,13 +230,23 @@ inline bool TestDepth(uint16_t* depth, float z, uint16_t& value)
     return false;
   }
   value = static_cast<uint16_t>((z + 1.0f) * 32767.5f + 0.5f);
-  if (value >= *depth)
+  if constexpr (Default)
+  {
+    if (value >= *depth)
+    {
+      return false;
+    }
+  }
+  else if (!op.compare(depth, value))
   {
     return false;
   }
   if constexpr (Write)
   {
-    *depth = value;
+    if (Default || op.write)
+    {
+      *depth = value;
+    }
   }
   return true;
 }
@@ -265,13 +276,13 @@ void StorePixel(typename PixelOutput<R>::Pixel& dst, uint16_t* depth,
   }
   else
   {
-    dst = std::move(result);
+    dst = std::forward<R>(result);
   }
 }
 
 // 比較用の従来カーネル（1三角形）と同じ補間・シェーダーを用いるフォールバック。
 /// @brief 整数走査の対象外となる三角形を従来方式で描画する。
-template <auto Main, class In, class U>
+template <auto Main, bool Default = true, class In, class U>
 void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
                           const std::array<float, 3>& invW,
                           const std::array<float, 3>& ndcZ,
@@ -286,6 +297,7 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
   using Pixel = typename Output::Pixel;
   auto* const Pixels = static_cast<Pixel*>(job.target.data);
   const auto& region = job.region;
+  const bool Write = Default || job.depthOperation.write;
   for (int y = region.bounds.y0; y < region.bounds.y1; ++y)
   {
     const auto Row = static_cast<size_t>(y);
@@ -308,9 +320,9 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
       }
       uint16_t depthValue = 0;
       if (DepthRow &&
-          !TestDepth<!Output::MayDiscard>(
+          !TestDepth<!Output::MayDiscard, Default>(
               DepthRow + x, b.x * ndcZ[0] + b.y * ndcZ[1] + b.z * ndcZ[2],
-              depthValue))
+              depthValue, job.depthOperation))
       {
         continue;
       }
@@ -321,8 +333,8 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
         corrected = {b.x * invW[0] / W, b.y * invW[1] / W, b.z * invW[2] / W,
                      0};
       }
-      StorePixel(DstRow[x], DepthRow ? DepthRow + x : nullptr, depthValue,
-                 Main(Interpolate(values, b, corrected), uniform));
+      StorePixel(DstRow[x], Write && DepthRow ? DepthRow + x : nullptr,
+                 depthValue, Main(Interpolate(values, b, corrected), uniform));
     }
   }
 }
@@ -506,7 +518,7 @@ size_t ClipDepthPlane(std::span<const DepthClipVertex> input,
 }
 
 /// @brief 同次深度範囲内の三角形を描画する。
-template <auto Main, class In, class U>
+template <auto Main, bool Default, class In, class U>
 void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
                     const std::array<In, 3>& values, const U& uniform)
 {
@@ -536,7 +548,7 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
   CoverageSetup coverage;
   if (!SetupCoverage(screen, job.region.bounds, coverage))
   {
-    RasterLegacyTriangle<Main>(job, p, invW, ndcZ, values, uniform);
+    RasterLegacyTriangle<Main, Default>(job, p, invW, ndcZ, values, uniform);
     return;
   }
   if (coverage.box.x0 >= coverage.box.x1 || coverage.box.y0 >= coverage.box.y1)
@@ -583,14 +595,15 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
       {
         return true;
       }
-      const bool Passed =
-          TestDepth<!Output::MayDiscard>(depth++, z, depthValue);
+      const bool Passed = TestDepth<!Output::MayDiscard, Default>(
+          depth++, z, depthValue, job.depthOperation);
       z += ZDx;
       return Passed;
     };
+    const bool Write = Default || job.depthOperation.write;
     auto shade = [&](auto input)
     {
-      auto* const SampleDepth = depth;
+      auto* const SampleDepth = Write ? depth : nullptr;
       uint16_t depthValue = 0;
       if (pass(depthValue))
       {
@@ -631,7 +644,7 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
 }
 
 /// @brief 近遠面を横切る三角形を切り取り、残った多角形を描画する。
-template <auto Main, class In, class U>
+template <auto Main, bool Default, class In, class U>
 void RasterDepthClipped(const RasterJob& job, const std::array<Vec4, 3>& clip,
                         const std::array<In, 3>& values, const U& uniform,
                         bool clipNear, bool clipFar)
@@ -676,13 +689,13 @@ void RasterDepthClipped(const RasterJob& job, const std::array<Vec4, 3>& clip,
     const std::array<Vec4, 3> P{polygon[0].position, polygon[i].position,
                                 polygon[i + 1].position};
     const std::array<In, 3> V{attributes[0], attributes[i], attributes[i + 1]};
-    RasterTriangle<Main>(job, P, V, uniform);
+    RasterTriangle<Main, Default>(job, P, V, uniform);
   }
 }
 
 /// @brief 近遠面を処理してから走査線と属性増分補間で描画する。
-template <auto Main>
-void RasterKernel(const RasterJob& job)
+template <auto Main, bool Default>
+void RasterDepthKernel(const RasterJob& job)
 {
   using S = Signature<decltype(Main)>;
   using In = typename S::In;
@@ -702,12 +715,26 @@ void RasterKernel(const RasterJob& job)
     }
     if (nearInside == 3 && farInside == 3)
     {
-      RasterTriangle<Main>(job, clip, values, uniform);
+      RasterTriangle<Main, Default>(job, clip, values, uniform);
     }
     else if (nearInside && farInside)
     {
-      RasterDepthClipped<Main>(job, clip, values, uniform, nearInside != 3,
-                               farInside != 3);
+      RasterDepthClipped<Main, Default>(job, clip, values, uniform,
+                                        nearInside != 3, farInside != 3);
     }
+  }
+}
+
+/// @brief 非既定の深度モードの選択を画素ループの外で行う。
+template <auto Main>
+void RasterKernel(const RasterJob& job)
+{
+  if (job.depthOperation.compare)
+  {
+    RasterDepthKernel<Main, false>(job);
+  }
+  else
+  {
+    RasterDepthKernel<Main, true>(job);
   }
 }

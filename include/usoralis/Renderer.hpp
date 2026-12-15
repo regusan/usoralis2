@@ -89,6 +89,26 @@ struct Viewport
   int x, y, width, height;
 };
 
+/// @brief D16に量子化した入力値とバッファ値の比較。
+enum class DepthCompare : uint8_t
+{
+  Never,
+  Less,
+  LessEqual,
+  Equal,
+  NotEqual,
+  GreaterEqual,
+  Greater,
+  Always
+};
+
+/// @brief 深度比較と、通過時に深度を書き込むかを指定する。
+struct DepthState
+{
+  DepthCompare compare = DepthCompare::Less;
+  bool write = true;
+};
+
 namespace detail
 {
 /// @brief ターゲットの型を描画カーネル境界で消去する。
@@ -137,7 +157,8 @@ enum class DrawResult : uint8_t
   InvalidAttribute,
   InsufficientWorkspace,
   InvalidTarget,
-  InvalidViewport
+  InvalidViewport,
+  InvalidDepthState
 };
 
 /// @brief 直近のDrawの頂点キャッシュ統計。
@@ -180,7 +201,7 @@ struct DrawAccess
   static DrawResult Execute(RenderContext&, const Pipeline&, const MeshBinding&,
                             BoundVertexShader, BoundShader<PixelDesc>,
                             const RenderTarget&, const DepthBufferView*,
-                            const std::optional<Viewport>&);
+                            const std::optional<Viewport>&, DepthState);
 };
 }  // namespace detail
 
@@ -240,16 +261,18 @@ DrawResult BindMesh(MeshBinding& binding, const Pipeline& pipeline,
 /// @note PSはカラー要素型そのもの、またはそのstd::optionalを返す。
 /// @note 深度は同じ幅と高さのD16。depthがnullptrなら深度テストなし。
 /// @note ビューポート省略時はビュー全体を使う。
+/// @note 深度状態省略時はLESSで比較し、通過した深度を書き込む。
 template <class Pixel>
 DrawResult Draw(RenderContext& context, const Pipeline& pipeline,
                 const MeshBinding& binding, BoundVertexShader vs,
                 BoundPixelShader<Pixel> ps, BufferView<Pixel> target,
                 const DepthBufferView* depth = nullptr,
-                const std::optional<Viewport>& viewport = std::nullopt)
+                const std::optional<Viewport>& viewport = std::nullopt,
+                DepthState depthState = {})
 {
   return detail::DrawAccess::Execute(
       context, pipeline, binding, vs, {ps.shader, ps.uniform},
-      detail::EraseTarget(target), depth, viewport);
+      detail::EraseTarget(target), depth, viewport, depthState);
 }
 
 }  // namespace usoralis

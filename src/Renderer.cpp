@@ -73,6 +73,54 @@ detail::RasterRegion MakeRegion(const detail::RenderTarget& target,
        Clamp(static_cast<int64_t>(viewport.y) + viewport.height,
              target.height)}};
 }
+/// @brief Draw単位で非既定の深度比較を選択する。
+detail::DepthPredicate SelectDepthCompare(DepthCompare compare)
+{
+  switch (compare)
+  {
+    case DepthCompare::Never:
+      return [](const uint16_t*, uint16_t)
+      {
+        return false;
+      };
+    case DepthCompare::Less:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value < *stored;
+      };
+    case DepthCompare::LessEqual:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value <= *stored;
+      };
+    case DepthCompare::Equal:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value == *stored;
+      };
+    case DepthCompare::NotEqual:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value != *stored;
+      };
+    case DepthCompare::GreaterEqual:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value >= *stored;
+      };
+    case DepthCompare::Greater:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value > *stored;
+      };
+    case DepthCompare::Always:
+      return [](const uint16_t*, uint16_t)
+      {
+        return true;
+      };
+  }
+  return nullptr;
+}
 }  // namespace
 
 DrawResult detail::DrawAccess::Prepare(Pipeline& pipeline, BoundVertexShader vs,
@@ -194,7 +242,7 @@ DrawResult detail::DrawAccess::Execute(
     RenderContext& context, const Pipeline& pipeline,
     const MeshBinding& binding, BoundVertexShader vs, BoundShader<PixelDesc> ps,
     const RenderTarget& target, const DepthBufferView* depth,
-    const std::optional<Viewport>& viewport)
+    const std::optional<Viewport>& viewport, DepthState depthState)
 {
   context.cacheStats = {};
   if (!FitsTarget(target.size, target.width, target.height, target.stride) ||
@@ -209,6 +257,19 @@ DrawResult detail::DrawAccess::Execute(
   {
     return DrawResult::InvalidViewport;
   }
+  const auto Compare = SelectDepthCompare(depthState.compare);
+  if (!Compare)
+  {
+    return DrawResult::InvalidDepthState;
+  }
+  if (depthState.compare == DepthCompare::Always && !depthState.write)
+  {
+    depth = nullptr;
+  }
+  const bool DefaultDepth =
+      !depth || (depthState.compare == DepthCompare::Less && depthState.write);
+  const detail::DepthOperation DepthOp{DefaultDepth ? nullptr : Compare,
+                                       depthState.write};
   // 同じシェーダーのUniformのみ差し替え可能。
   if (!pipeline.ready_ || !binding.ready_ ||
       binding.vertexInputs_.data() != pipeline.vertex_.input.data() ||
@@ -266,7 +327,7 @@ DrawResult detail::DrawAccess::Execute(
       Clip,         std::span(varying).first(pipeline.pixel_.input.size()),
       LocalIndices, ps.uniform,
       target,       Region,
-      depth};
+      depth,        DepthOp};
   for (size_t t = 0; t < binding.indices_.size(); t += TriangleSize)
   {
     for (size_t v = 0; v < TriangleSize; ++v)

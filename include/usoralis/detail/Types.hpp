@@ -102,6 +102,15 @@ constexpr RasterRegion FullRegion(int width, int height)
   return {0, 0, width, height, {0, width, 0, height}};
 }
 
+using DepthPredicate = bool (*)(const uint16_t*, uint16_t);
+
+/// @brief 非既定の深度処理。compareがnullptrなら既定の経路を使う。
+struct DepthOperation
+{
+  DepthPredicate compare = nullptr;
+  bool write = true;
+};
+
 /// @brief ラスタカーネルの実行情報。
 struct RasterJob
 {
@@ -112,6 +121,7 @@ struct RasterJob
   const RenderTarget& target;
   const RasterRegion& region;
   const DepthBufferView* depth = nullptr;
+  DepthOperation depthOperation{};
 };
 // VSの入出力インターフェースと専用頂点カーネルの入口。
 /// @brief 頂点シェーダーのインターフェースと実行入口。
