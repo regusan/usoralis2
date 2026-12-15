@@ -95,7 +95,8 @@ void Reset()
   }
 }
 
-void RunBench(pico::Display& display, FramebufferView target, const char* mode)
+void RunBench(pico::Display& display, bench::DisplayTarget target,
+              const char* mode)
 {
   display.Wait();
   bench::fullMode = std::strcmp(mode, "FULL") == 0;
@@ -155,12 +156,14 @@ int main()
     sleep_ms(20);
   }
   pico::Display display(BoardDisplayConfig());
-  static std::array<FramebufferView::Pixel, FramebufferView::PixelCount> pixels;
-  const FramebufferView target{pixels};
+  static std::array<Rgb565, pico::Display::PixelCount> pixels;
+  const bench::DisplayTarget target{pixels, pico::Display::Width,
+                                    pico::Display::Height,
+                                    pico::Display::Width};
   bench::spiHz = display.BaudRate();
   bench::hardwareSpiHz = display.SpiBaudRate();
   pixels.fill({12, 30, 56});
-  display.Present(target.pixels);
+  display.Present(bench::DisplayPixels(target));
   RunBench(display, target, "QUICK");
 
   float yaw = 0, pitch = 0, distance = 3.6f, offsetX = 0;
@@ -252,7 +255,7 @@ int main()
     offsetX = std::clamp(offsetX, -0.8f, 0.8f);
     auto buffer = swap ? bench::SecondaryTarget() : target;
     bench::DrawDemo(buffer, yaw, pitch, distance, offsetX, shader, lod);
-    display.Submit(buffer.pixels);
+    display.Submit(bench::DisplayPixels(buffer));
     swap = !swap;
     ++frameCount;
     if (time_us_64() >= reportAt)

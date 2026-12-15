@@ -12,6 +12,8 @@ using namespace usoralis;
 using namespace usoralis::example;
 using namespace usoralis::detail;
 
+constexpr int Width = 320, Height = 240;
+
 static_assert(std::same_as<Vec2, glm::vec2> && std::same_as<Vec3, glm::vec3> &&
               std::same_as<Vec4, glm::vec4>);
 /// @brief 補間方式の検証に用いる入力属性。
@@ -61,9 +63,9 @@ void CheckVertexCache()
   const PixelUniform Pu{1.0f};
   std::array<std::byte, 4096> workspace;
   RenderContext context{workspace};
-  std::array<FramebufferView::Pixel, FramebufferView::PixelCount> aPixels{},
-      bPixels{};
-  const FramebufferView TargetA{aPixels}, TargetB{bPixels};
+  std::array<Color, Width * Height> aPixels{}, bPixels{};
+  const BufferView TargetA{aPixels, Width, Height, Width},
+      TargetB{bPixels, Width, Height, Width};
   Pipeline pipeline;
   MeshBinding aBinding, bBinding;
   if (PreparePipeline(pipeline, Vertex(Vu), PixelUv(Pu)) !=
@@ -109,9 +111,9 @@ void CheckVertexCache()
   }
   RenderContext small{std::span(workspace).first(1)};
   aPixels.fill({17, 23, 41});
-  std::array<uint16_t, FramebufferView::PixelCount> depthValues;
+  std::array<uint16_t, Width * Height> depthValues;
   depthValues.fill(0x1234);
-  const DepthBufferView Depth{depthValues};
+  const DepthBufferView Depth{depthValues, Width, Height, Width};
   const auto Unchanged = [](Color p)
   {
     return p.r == 17 && p.g == 23 && p.b == 41;
@@ -189,11 +191,11 @@ void CheckDepthDraw()
   }
   std::array<std::byte, 2048> workspace;
   RenderContext context{workspace};
-  std::array<FramebufferView::Pixel, FramebufferView::PixelCount> aPixels{},
-      bPixels{};
-  const FramebufferView TargetA{aPixels}, TargetB{bPixels};
-  std::array<uint16_t, FramebufferView::PixelCount> depthValues;
-  const DepthBufferView Depth{depthValues};
+  std::array<Color, Width * Height> aPixels{}, bPixels{};
+  const BufferView TargetA{aPixels, Width, Height, Width},
+      TargetB{bPixels, Width, Height, Width};
+  std::array<uint16_t, Width * Height> depthValues;
+  const DepthBufferView Depth{depthValues, Width, Height, Width};
   depthValues.fill(0xffffu);
   if (Draw(context, otherPipeline, nearBinding, Vertex(Vu), PixelUv(Pu),
            TargetA, &Depth) != DrawResult::InvalidAttribute ||
@@ -252,13 +254,15 @@ void CheckNearClip()
   const Stream RefVary[] = {SoA("uv", RefUvs), SoA("light", RefLight),
                             SoA("extra", RefExtra), SoA("id", RefId)};
 
-  std::array<FramebufferView::Pixel, FramebufferView::PixelCount> pixels{};
-  const FramebufferView Target{pixels};
+  std::array<Color, Width * Height> pixels{};
+  const BufferView Target{pixels, Width, Height, Width};
   std::vector<MixedIn> a, b;
   const CaptureUniform Au{&a}, Bu{&b};
-  const RasterJob Job{SoA("clipPosition", Clip), Vary, Indices, &Au, Target};
+  const auto RasterTarget = EraseTarget(Target);
+  const RasterJob Job{SoA("clipPosition", Clip), Vary, Indices, &Au,
+                      RasterTarget};
   const RasterJob Ref{SoA("clipPosition", RefClip), RefVary, RefIndices, &Bu,
-                      Target};
+                      RasterTarget};
   RasterKernel<CaptureMain>(Job);
   RasterKernel<CaptureMain>(Ref);
   if (a.empty() || a.size() != b.size())
@@ -298,8 +302,8 @@ int main()
       attr(-2, 2);
   size_t total = 0, triangles = 0;
   double maxError[4]{};
-  std::array<FramebufferView::Pixel, FramebufferView::PixelCount> pixels{};
-  const FramebufferView Target{pixels};
+  std::array<Color, Width * Height> pixels{};
+  const BufferView Target{pixels, Width, Height, Width};
   std::vector<MixedIn> samples;
   const CaptureUniform Uniform{&samples};
   const uint16_t Indices[] = {0, 1, 2};
@@ -331,14 +335,15 @@ int main()
       continue;
     }
     CoverageSetup coverage;
-    if (!SetupCoverage(screen, coverage))
+    if (!SetupCoverage(screen, Width, Height, coverage))
     {
       std::abort();
     }
     const Stream Vary[] = {SoA("uv", uv), SoA("light", light),
                            SoA("extra", extra), SoA("id", id)};
+    const auto RasterTarget = EraseTarget(Target);
     const RasterJob Job{SoA("clipPosition", clip), Vary, Indices, &Uniform,
-                        Target};
+                        RasterTarget};
     samples.clear();
     RasterKernel<CaptureMain>(Job);
     size_t k = 0;

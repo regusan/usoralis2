@@ -17,6 +17,8 @@ namespace usoralis::detail
 using namespace usoralis;
 using namespace usoralis::example;
 using namespace usoralis::detail;
+
+constexpr int Width = 320, Height = 240;
 /// @brief Flat補間だけを使用する入力。
 struct FlatIn
 {
@@ -28,8 +30,7 @@ Color FlatMain(const FlatIn& in, const PixelUniform&)
   return {uint8_t(in.id), 0, 0};
 }
 using Tri = std::array<Vec2, 3>;
-using Mask =
-    std::array<uint8_t, FramebufferView::Width * FramebufferView::Height>;
+using Mask = std::array<uint8_t, Width * Height>;
 /// @brief 整数走査のカバレッジを参照実装と比較する。
 void CheckCoverage()
 {
@@ -48,7 +49,7 @@ void CheckCoverage()
   auto test = [&](Tri p)
   {
     CoverageSetup s;
-    if (!SetupCoverage(p, s))
+    if (!SetupCoverage(p, Width, Height, s))
     {
       std::abort();
     }
@@ -117,7 +118,7 @@ void CheckCoverage()
         Tri{Vec2{10.5f, 10.5f}, Vec2{30.5f, 30.5f}, Vec2{10.5f, 30.5f}}})
   {
     CoverageSetup s;
-    SetupCoverage(p, s);
+    SetupCoverage(p, Width, Height, s);
     WalkScanline2(s,
                   [&](int y, int l, int r)
                   {
@@ -231,10 +232,10 @@ void Bench(const Scene& scene, const char* name,
       &RasterKernel<F>,
   };
   PixelUniform u{1};
-  std::array<FramebufferView::Pixel, FramebufferView::PixelCount>
-      targetPixels{};
-  const FramebufferView Target{targetPixels};
-  RasterJob job{pos, varying, indices, &u, Target};
+  std::array<Color, Width * Height> targetPixels{};
+  const BufferView Target{targetPixels, Width, Height, Width};
+  const auto RasterTarget = EraseTarget(Target);
+  RasterJob job{pos, varying, indices, &u, RasterTarget};
   auto verify = [&](const char* phase, auto run)
   {
     std::array<decltype(targetPixels), 3> outputs;

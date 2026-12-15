@@ -10,6 +10,19 @@ namespace usoralis::example::bench
 namespace
 {
 
+/// @brief Pico用PSの末尾でRGB565にパックする。
+template <auto Main>
+struct Pack565;
+
+template <class In, class U, Color (*Main)(const In&, const U&)>
+struct Pack565<Main>
+{
+  static Rgb565 Shade(const In& in, const U& uniform)
+  {
+    return Rgb565{Main(in, uniform)};
+  }
+};
+
 struct Empty
 {
 };
@@ -86,12 +99,14 @@ Color EightColor(const EightIn& in, const PixelUniform&)
 }
 
 constexpr auto TriVs = MakeVertexShader<TriVertex>();
-constexpr auto UnlitPs = MakePixelShader<Unlit>();
-constexpr auto FlatPs = MakePixelShader<FlatColor>();
-constexpr auto LinearPs = MakePixelShader<LinearColor>();
-constexpr auto PerspectivePs = MakePixelShader<PerspectiveColor>();
-constexpr auto FourPs = MakePixelShader<FourColor>();
-constexpr auto EightPs = MakePixelShader<EightColor>();
+constexpr auto Uv565Ps = MakePixelShader<Pack565<UvMain>::Shade>();
+constexpr auto UnlitPs = MakePixelShader<Pack565<Unlit>::Shade>();
+constexpr auto FlatPs = MakePixelShader<Pack565<FlatColor>::Shade>();
+constexpr auto LinearPs = MakePixelShader<Pack565<LinearColor>::Shade>();
+constexpr auto PerspectivePs =
+    MakePixelShader<Pack565<PerspectiveColor>::Shade>();
+constexpr auto FourPs = MakePixelShader<Pack565<FourColor>::Shade>();
+constexpr auto EightPs = MakePixelShader<Pack565<EightColor>::Shade>();
 constexpr unsigned UniqueTriangles = 256;
 RenderStorage<8192, 16> renderStorage;
 RenderContext renderContext = renderStorage.Context();
@@ -102,11 +117,10 @@ int bunnyShader = -1;
 
 Vec2 ToNdc(float x, float y)
 {
-  return {2 * x / FramebufferView::Width - 1,
-          1 - 2 * y / FramebufferView::Height};
+  return {2 * x / pico::Display::Width - 1, 1 - 2 * y / pico::Display::Height};
 }
 
-void TriangleCase(pico::Display& display, FramebufferView target,
+void TriangleCase(pico::Display& display, DisplayTarget target,
                   const char* name, int parameter, unsigned count, float width,
                   float height, int shape, int shader)
 {
@@ -143,12 +157,12 @@ void TriangleCase(pico::Display& display, FramebufferView target,
   uint64_t covered = 0;
   for (unsigned i = 0; i < Unique; ++i)
   {
-    float x = (i % Grid + 0.5f) * FramebufferView::Width / Grid;
-    float y = (i / Grid + 0.5f) * FramebufferView::Height / Grid;
+    float x = (i % Grid + 0.5f) * pico::Display::Width / Grid;
+    float y = (i / Grid + 0.5f) * pico::Display::Height / Grid;
     if (shape == 1)
     {
-      x = FramebufferView::Width * 0.5f;
-      y = FramebufferView::Height * 0.5f;
+      x = pico::Display::Width * 0.5f;
+      y = pico::Display::Height * 0.5f;
     }
     if (shape == 2)
     {
@@ -170,7 +184,7 @@ void TriangleCase(pico::Display& display, FramebufferView target,
     uvs[i * 3 + 2] = {0, 1};
     detail::CoverageSetup setup{};
     uint64_t pixels = 0;
-    if (detail::SetupCoverage(screen, setup))
+    if (detail::SetupCoverage(screen, target.width, target.height, setup))
     {
       detail::WalkScanline2(setup,
                             [&](int, int left, int right)
@@ -188,22 +202,22 @@ void TriangleCase(pico::Display& display, FramebufferView target,
   const Mesh mesh{streams, std::span(indices.data(), count * 3), Unique * 3};
   const VertexUniform Vu{0, 2};
   const PixelUniform Pu{1};
-  const BoundPixelShader shaders[] = {
+  const BoundPixelShader<Rgb565> Shaders[] = {
       UnlitPs(Pu), FlatPs(Pu), LinearPs(Pu), PerspectivePs(Pu),
-      PixelUv(Pu), FourPs(Pu), EightPs(Pu)};
+      Uv565Ps(Pu), FourPs(Pu), EightPs(Pu)};
   const auto Vs = shader == 4 ? Vertex(Vu) : TriVs(Vu);
   Pipeline pipeline;
   MeshBinding binding;
-  if (PreparePipeline(pipeline, Vs, shaders[shader]) != DrawResult::Success ||
+  if (PreparePipeline(pipeline, Vs, Shaders[shader]) != DrawResult::Success ||
       BindMesh(binding, pipeline, mesh) != DrawResult::Success)
   {
     ++skippedCases;
     return;
   }
-  auto render = [&](FramebufferView buffer)
+  auto render = [&](DisplayTarget buffer)
   {
     std::ranges::fill(buffer.pixels, Rgb565{10, 15, 24});
-    if (Draw(renderContext, pipeline, binding, Vs, shaders[shader], buffer) !=
+    if (Draw(renderContext, pipeline, binding, Vs, Shaders[shader], buffer) !=
         DrawResult::Success)
     {
       panic("triangle draw failed");
@@ -216,7 +230,7 @@ void TriangleCase(pico::Display& display, FramebufferView target,
   printf("BENCH_GEOMETRY,%s,%d,%u,%u,%llu\n", name, parameter, count,
          Unique * 3, static_cast<unsigned long long>(covered));
   draw();
-  display.Present(target.pixels);
+  display.Present(DisplayPixels(target));
   Measure(name, parameter, "triangles", count, draw, covered, Unique * 3, 1);
   bool swap = false;
   Measure(
@@ -225,7 +239,7 @@ void TriangleCase(pico::Display& display, FramebufferView target,
       {
         auto buffer = swap ? SecondaryTarget() : target;
         render(buffer);
-        display.Submit(buffer.pixels);
+        display.Submit(DisplayPixels(buffer));
         swap = !swap;
       },
       covered, Unique * 3, 1, 30, &display);
@@ -305,29 +319,35 @@ Color BunnyVertexColor(const VertexLitIn& in, const BunnyPixelUniform&)
   return Gray(in.light);
 }
 
-constexpr auto BunnyUnlitPs = MakePixelShader<BunnyUnlit>();
-constexpr auto BunnyPhongPs = MakePixelShader<BunnyPhong>();
-constexpr auto BunnyPbrPs = MakePixelShader<BunnyPbr>();
-constexpr auto BunnyMatcapPs = MakePixelShader<BunnyMatcap>();
+constexpr auto BunnyLambertPs =
+    MakePixelShader<Pack565<BunnyPixelMain>::Shade>();
+constexpr auto BunnyUnlitPs = MakePixelShader<Pack565<BunnyUnlit>::Shade>();
+constexpr auto BunnyPhongPs = MakePixelShader<Pack565<BunnyPhong>::Shade>();
+constexpr auto BunnyPbrPs = MakePixelShader<Pack565<BunnyPbr>::Shade>();
+constexpr auto BunnyMatcapPs = MakePixelShader<Pack565<BunnyMatcap>::Shade>();
 constexpr auto BunnyVertexLambertVs = MakeVertexShader<BunnyVertexLit<false>>();
 constexpr auto BunnyVertexPhongVs = MakeVertexShader<BunnyVertexLit<true>>();
-constexpr auto BunnyVertexPs = MakePixelShader<BunnyVertexColor>();
+constexpr auto BunnyVertexPs =
+    MakePixelShader<Pack565<BunnyVertexColor>::Shade>();
 
 template <size_t V, size_t I>
-void DrawBunny(FramebufferView target, float angle, int shader,
+void DrawBunny(DisplayTarget target, float angle, int shader,
                const glm::vec3 (&positions)[V], const glm::vec3 (&normals)[V],
                const uint16_t (&indices)[I], float pitch = 0,
                float distance = 3.6f, float offsetX = 0)
 {
   std::ranges::fill(target.pixels, Rgb565{24, 32, 44});
   const auto depth = BenchmarkDepth();
-  std::ranges::fill(depth.values, uint16_t{0xffff});
+  std::ranges::fill(depth.pixels, uint16_t{0xffff});
   RenderBunnyScene(
       angle, positions, normals, indices,
-      [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
+      static_cast<float>(target.width) / target.height,
+      [&](const Mesh& mesh, const BunnyVertexUniform& vu,
+          const BunnyPixelUniform& pu)
       {
-        const auto& vu = *static_cast<const BunnyVertexUniform*>(vs.uniform);
-        const auto& pu = *static_cast<const BunnyPixelUniform*>(ps.uniform);
+        constexpr auto Vertex = MakeVertexShader<BunnyVertexMain>();
+        auto vs = Vertex(vu);
+        auto ps = BunnyLambertPs(pu);
         switch (shader)
         {
           case 0:
@@ -379,7 +399,7 @@ void DrawBunny(FramebufferView target, float angle, int shader,
 }
 
 template <size_t V, size_t I>
-void BunnyCase(pico::Display& display, FramebufferView target, const char* name,
+void BunnyCase(pico::Display& display, DisplayTarget target, const char* name,
                int parameter, bool rotate, int shader,
                const glm::vec3 (&positions)[V], const glm::vec3 (&normals)[V],
                const uint16_t (&indices)[I])
@@ -408,7 +428,7 @@ void BunnyCase(pico::Display& display, FramebufferView target, const char* name,
     ++frame;
     if (present)
     {
-      display.Submit(buffer.pixels);
+      display.Submit(DisplayPixels(buffer));
       swap = !swap;
     }
   };
@@ -440,7 +460,7 @@ VertexCacheStats LastCacheStats()
   return renderContext.cacheStats;
 }
 
-void RunGraphics(pico::Display& display, FramebufferView target)
+void RunGraphics(pico::Display& display, DisplayTarget target)
 {
   for (int size : {4, 8, 16, 32, 64, 128, 240})
   {
@@ -492,7 +512,7 @@ void RunGraphics(pico::Display& display, FramebufferView target)
   }
 }
 
-void DrawDemo(FramebufferView target, float yaw, float pitch, float distance,
+void DrawDemo(DisplayTarget target, float yaw, float pitch, float distance,
               float offsetX, int shader, int lod)
 {
   switch (lod)

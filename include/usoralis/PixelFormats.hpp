@@ -11,7 +11,7 @@ struct Color
   uint8_t r, g, b;
 };
 
-/// @brief RGB565のネイティブ画素。シェーダーのRGB888から書き込み時に変換する。
+/// @brief RGB565の画素。RGB888から明示的に変換できる。
 struct Rgb565
 {
   uint16_t value = 0;
@@ -22,7 +22,7 @@ struct Rgb565
                                     (b >> 3)))
   {
   }
-  constexpr Rgb565(Color color) : Rgb565(color.r, color.g, color.b)
+  constexpr explicit Rgb565(Color color) : Rgb565(color.r, color.g, color.b)
   {
   }
 };

@@ -29,15 +29,15 @@ int main()
   static RenderStorage<8192, 16> storage;
   auto context = storage.Context();
 
+  constexpr int Width = 320, Height = 240;
   // 実行時に同じ型のMesh/BoundShaderを切り替える
   const char* paths[] = {"mesh_a_uv.bmp", "mesh_a_lit.bmp", "mesh_b_lit.bmp"};
   for (int i = 0; i < 3; ++i)
   {
     const Mesh& mesh = i == 2 ? MeshB : MeshA;
     auto pixel = i == 0 ? PixelUv(PsUniform) : PixelLit(PsUniform);
-    std::array<FramebufferView::Pixel, FramebufferView::PixelCount>
-        targetPixels{};
-    const FramebufferView Target{targetPixels};
+    std::array<Color, Width * Height> targetPixels{};
+    const BufferView Target{targetPixels, Width, Height, Width};
     Pipeline pipeline;
     MeshBinding binding;
     const auto Vs = Vertex(VsUniform);
@@ -58,8 +58,7 @@ int main()
     {
       pixels.push_back({color.r, color.g, color.b});
     }
-    const auto Result = WriteBmp24(paths[i], pixels, FramebufferView::Width,
-                                   FramebufferView::Height);
+    const auto Result = WriteBmp24(paths[i], pixels, Width, Height);
     if (!Result)
     {
       std::cerr << BmpErrorMessage(Result.error()) << '\n';

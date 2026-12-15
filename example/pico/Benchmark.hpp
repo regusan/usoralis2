@@ -14,8 +14,13 @@
 namespace usoralis::example::bench
 {
 
-static_assert(FramebufferView::Width == pico::Display::Width &&
-              FramebufferView::Height == pico::Display::Height);
+using DisplayTarget = BufferView<Rgb565>;
+
+/// @brief 表示用の密なビューをLCD転送範囲として渡す。
+inline auto DisplayPixels(DisplayTarget target)
+{
+  return target.pixels.first<pico::Display::PixelCount>();
+}
 
 struct Result
 {
@@ -49,9 +54,8 @@ inline unsigned skippedCases = 0;
 constexpr unsigned SramWords = 16384;
 struct GraphicsStorage
 {
-  std::array<FramebufferView::Pixel, FramebufferView::PixelCount>
-      secondaryTarget;
-  std::array<uint16_t, FramebufferView::PixelCount> depthBuffer;
+  std::array<Rgb565, pico::Display::PixelCount> secondaryTarget;
+  std::array<uint16_t, pico::Display::PixelCount> depthBuffer;
 };
 struct CpuStorage
 {
@@ -64,13 +68,15 @@ union BenchmarkStorage
 };
 inline BenchmarkStorage storage{.graphics = {}};
 
-inline FramebufferView SecondaryTarget()
+inline DisplayTarget SecondaryTarget()
 {
-  return {storage.graphics.secondaryTarget};
+  return {storage.graphics.secondaryTarget, pico::Display::Width,
+          pico::Display::Height, pico::Display::Width};
 }
 inline DepthBufferView BenchmarkDepth()
 {
-  return {storage.graphics.depthBuffer};
+  return {storage.graphics.depthBuffer, pico::Display::Width,
+          pico::Display::Height, pico::Display::Width};
 }
 inline bool stopRequested = false;
 bool PollBenchmarkCommands();
@@ -162,8 +168,8 @@ inline void PrintResults()
       static_cast<unsigned long>(systemHz), static_cast<unsigned long>(spiHz),
       static_cast<unsigned long>(flashHz),
       static_cast<unsigned long>(hardwareSpiHz),
-      static_cast<unsigned long>(qmiTiming), FramebufferView::Width,
-      FramebufferView::Height, fullMode ? "full" : "quick", skippedCases);
+      static_cast<unsigned long>(qmiTiming), pico::Display::Width,
+      pico::Display::Height, fullMode ? "full" : "quick", skippedCases);
   printf("BENCH_BEGIN,1,%u\n", static_cast<unsigned>(resultCount));
   if (droppedResults)
   {
@@ -183,9 +189,9 @@ inline void PrintResults()
 
 VertexCacheStats LastCacheStats();
 void RunCpuMemory();
-void RunDisplay(pico::Display& display, FramebufferView target);
-void RunGraphics(pico::Display& display, FramebufferView target);
-void DrawDemo(FramebufferView target, float yaw, float pitch, float distance,
+void RunDisplay(pico::Display& display, DisplayTarget target);
+void RunGraphics(pico::Display& display, DisplayTarget target);
+void DrawDemo(DisplayTarget target, float yaw, float pitch, float distance,
               float offsetX, int shader, int lod);
 
 }  // namespace usoralis::example::bench

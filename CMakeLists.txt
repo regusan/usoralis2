@@ -46,9 +46,6 @@ target_include_directories(usoralis-pixel-formats INTERFACE
 
 add_library(usoralis STATIC src/Renderer.cpp)
 target_link_libraries(usoralis PUBLIC usoralis-pixel-formats glm::glm-header-only)
-if(USORALIS_PICO)
-    target_compile_definitions(usoralis PUBLIC USORALIS_FRAMEBUFFER_WIDTH=240 USORALIS_FRAMEBUFFER_RGB565)
-endif()
 if(USORALIS_STATIC_ANALYSIS)
     target_compile_features(usoralis PUBLIC cxx_std_23)
     target_compile_definitions(usoralis PUBLIC USORALIS_STATIC_ANALYSIS)
@@ -94,6 +91,7 @@ if(USORALIS_STATIC_ANALYSIS)
             ${CMAKE_CURRENT_SOURCE_DIR}/example/bmp/Bunny.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/AttributeCheck.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/RasterBench.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/BufferCheck.cpp
         VERBATIM
     )
 endif()
@@ -113,7 +111,7 @@ endif()
 if(USORALIS_STATIC_ANALYSIS)
     set_target_properties(usoralis usoralis-bmp usoralis-bunny PROPERTIES EXCLUDE_FROM_ALL TRUE)
     if(BUILD_TESTING)
-        set_target_properties(usoralis-raster-bench usoralis-attribute-check
+        set_target_properties(usoralis-raster-bench usoralis-attribute-check usoralis-buffer-check
             PROPERTIES EXCLUDE_FROM_ALL TRUE)
     endif()
 endif()

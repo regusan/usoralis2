@@ -4,6 +4,8 @@ void RasterBarycentricKernel(const RasterJob& job)
 {
   using S = Signature<decltype(Main)>;
   using In = typename S::In;
+  using Pixel = typename S::Out;
+  auto* const pixels = static_cast<Pixel*>(job.target.data);
   const auto& uniform = *static_cast<const typename S::Uniform*>(job.uniform);
   for (size_t t = 0; t < job.indices.size(); t += 3)
   {
@@ -24,8 +26,8 @@ void RasterBarycentricKernel(const RasterJob& job)
       invW[i] = 1.0f / Clip.w;
       ndcZ[i] = Clip.z * invW[i];
       p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
-      screen[i] = {(p[i].x + 1) * (FramebufferView::Width * 0.5f),
-                   (1 - p[i].y) * (FramebufferView::Height * 0.5f)};
+      screen[i] = {(p[i].x + 1) * (job.target.width * 0.5f),
+                   (1 - p[i].y) * (job.target.height * 0.5f)};
       // 非有限座
       if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
             screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
@@ -40,7 +42,7 @@ void RasterBarycentricKernel(const RasterJob& job)
       continue;
     }
     CoverageSetup coverage;
-    if (!SetupCoverage(screen, coverage))
+    if (!SetupCoverage(screen, job.target.width, job.target.height, coverage))
     {
       RasterLegacyTriangle<Main>(job, p, invW, ndcZ, values, uniform);
       continue;
@@ -58,7 +60,7 @@ void RasterBarycentricKernel(const RasterJob& job)
     const float InvArea = 1.0f / Area;
     const auto B0 = MakeWeightPlane(screen[1], screen[2], InvArea);
     const auto B1 = MakeWeightPlane(screen[2], screen[0], InvArea);
-    auto shade = [&](Color* dst, float w0, float w1)
+    auto shade = [&](Pixel* dst, float w0, float w1)
     {
       const Vec4 B{w0, w1, 1.0f - w0 - w1, 0};
       Vec4 corrected = B;
@@ -76,7 +78,7 @@ void RasterBarycentricKernel(const RasterJob& job)
                   Px = static_cast<float>(left) + 0.5f;
       float w0 = B0.dx * Px + B0.dy * Py + B0.base,
             w1 = B1.dx * Px + B1.dy * Py + B1.base;
-      auto* dst = &job.target.pixels[y * FramebufferView::Width + left];
+      auto* dst = pixels + static_cast<size_t>(y) * job.target.stride + left;
       for (int x = left; x < right; ++x)
       {
         shade(dst++, w0, w1);

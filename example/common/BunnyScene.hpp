@@ -70,7 +70,7 @@ inline Color BunnyPixelMain(const BunnyPixelIn& in,
 template <size_t V, size_t I, typename Render>
 void RenderBunnyScene(float angle, const glm::vec3 (&positions)[V],
                       const glm::vec3 (&normals)[V],
-                      const uint16_t (&indices)[I], Render render,
+                      const uint16_t (&indices)[I], float aspect, Render render,
                       float pitch = 0, float distance = 3.6f, float offsetX = 0)
 {
   const glm::vec3 Center(-0.0168404f, 0.1101542f, -0.00153695f);
@@ -85,10 +85,7 @@ void RenderBunnyScene(float angle, const glm::vec3 (&positions)[V],
       glm::lookAt(glm::vec3(offsetX, 0.18f, distance),
                   glm::vec3(offsetX, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
   const auto Projection =
-      glm::perspective(glm::radians(40.0f),
-                       static_cast<float>(FramebufferView::Width) /
-                           static_cast<float>(FramebufferView::Height),
-                       0.1f, 10.0f);
+      glm::perspective(glm::radians(40.0f), aspect, 0.1f, 10.0f);
   const auto ModelView = View * Model;
   const auto NormalMatrix = glm::mat3(View * Rotation);
   const BunnyVertexUniform VertexUniform{Projection * ModelView, NormalMatrix};
@@ -97,10 +94,7 @@ void RenderBunnyScene(float angle, const glm::vec3 (&positions)[V],
 
   Stream streams[] = {SoA("position", positions), SoA("normal", normals)};
   const Mesh BunnyMesh{streams, indices, V};
-  constexpr auto Vertex = MakeVertexShader<BunnyVertexMain>();
-  constexpr auto Pixel = MakePixelShader<BunnyPixelMain>();
-
-  render(BunnyMesh, Vertex(VertexUniform), Pixel(PixelUniform));
+  render(BunnyMesh, VertexUniform, PixelUniform);
 }
 
 }  // namespace usoralis::example

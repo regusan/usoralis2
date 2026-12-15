@@ -261,7 +261,8 @@ template <auto Main>
 constexpr auto MakePixelShader()
 {
   using S = detail::Signature<decltype(Main)>;
-  return detail::Shader<detail::PixelDesc, typename S::Uniform>{
+  return detail::Shader<detail::PixelDesc, typename S::Uniform,
+                        typename S::Out>{
       {detail::Attributes<typename S::In>, &detail::RasterKernel<Main>}};
 }
 

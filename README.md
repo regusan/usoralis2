@@ -17,8 +17,9 @@ Scanline2による走査線ラスタライズと属性増分補間を採用し�
 ```cpp
 using namespace usoralis;
 
-static std::array<FramebufferView::Pixel, FramebufferView::PixelCount> color;
-static std::array<uint16_t, FramebufferView::PixelCount> depth;
+constexpr int width = 320, height = 240;
+static std::array<Color, width * height> color;
+static std::array<uint16_t, width * height> depth;
 static RenderStorage<8192, 16> scratch;
 static Pipeline pipeline;
 static MeshBinding binding;
@@ -32,9 +33,12 @@ if (PreparePipeline(pipeline, vs, ps) != DrawResult::Success ||
 auto context = scratch.Context();
 color.fill({});
 depth.fill(0xffffu);
-const DepthBufferView depthView{depth};
-const auto result = Draw(context, pipeline, binding, vs, ps, {color}, &depthView);
+const BufferView colorView{color, width, height, width};
+const DepthBufferView depthView{depth, width, height, width};
+const auto result = Draw(context, pipeline, binding, vs, ps, colorView, &depthView);
 ```
+
+カラーターゲットの要素型はPSの戻り値型と同一。depthはD16でカラーと同じ幅・高さとし、行strideは個別に指定できる。strideは要素数。ビューとその行間の余白はアプリ所有で、描画はビューの範囲だけを書き込む。
 
 頂点・Indexの実体はMeshBindingを利用する間保持する。構成を変更したら再バインドする。UniformはDrawごとに差し替え可能。同じ作業領域は逐次Drawで共有でき、並列Drawには別々の領域が必要。作業領域不足は`DrawResult::InsufficientWorkspace`を返す。
 

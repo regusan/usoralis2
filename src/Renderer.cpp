@@ -39,10 +39,24 @@ size_t Find(std::span<const T> source, const detail::AttributeDesc& wanted,
   }
   return found;
 }
+/// @brief 最終行の末尾まで要素が存在するか、乗算のオーバーフローなしに調べる。
+bool FitsTarget(size_t size, int width, int height, size_t stride)
+{
+  if (width <= 0 || height <= 0)
+  {
+    return false;
+  }
+  const auto Width = static_cast<size_t>(width);
+  if (stride < Width || size < Width)
+  {
+    return false;
+  }
+  return static_cast<size_t>(height - 1) <= (size - Width) / stride;
+}
 }  // namespace
 
-DrawResult PreparePipeline(Pipeline& pipeline, BoundVertexShader vs,
-                           BoundPixelShader ps)
+DrawResult detail::DrawAccess::Prepare(Pipeline& pipeline, BoundVertexShader vs,
+                                       BoundShader<PixelDesc> ps)
 {
   pipeline.ready_ = false;
   if (vs.shader.input.size() > MaxAttributes ||
@@ -156,12 +170,20 @@ DrawResult BindMesh(MeshBinding& binding, const Pipeline& pipeline,
   return DrawResult::Success;
 }
 
-DrawResult Draw(RenderContext& context, const Pipeline& pipeline,
-                const MeshBinding& binding, BoundVertexShader vs,
-                BoundPixelShader ps, FramebufferView target,
-                const DepthBufferView* depth)
+DrawResult detail::DrawAccess::Execute(
+    RenderContext& context, const Pipeline& pipeline,
+    const MeshBinding& binding, BoundVertexShader vs, BoundShader<PixelDesc> ps,
+    const RenderTarget& target, const DepthBufferView* depth)
 {
   context.cacheStats = {};
+  if (!FitsTarget(target.size, target.width, target.height, target.stride) ||
+      (depth &&
+       (depth->width != target.width || depth->height != target.height ||
+        !FitsTarget(depth->pixels.size(), depth->width, depth->height,
+                    depth->stride))))
+  {
+    return DrawResult::InvalidTarget;
+  }
   // 同じシェーダーのUniformのみ差し替え可能。
   if (!pipeline.ready_ || !binding.ready_ ||
       binding.vertexInputs_.data() != pipeline.vertex_.input.data() ||

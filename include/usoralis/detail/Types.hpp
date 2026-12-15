@@ -9,8 +9,9 @@
 
 namespace usoralis
 {
-struct FramebufferView;
-struct DepthBufferView;
+template <class Pixel>
+struct BufferView;
+using DepthBufferView = BufferView<uint16_t>;
 }  // namespace usoralis
 
 namespace usoralis::detail
@@ -70,6 +71,16 @@ struct VertexJob
   size_t outputFirst = 0;
 };
 
+/// @brief Drawから専用カーネルへ渡す型消去済みのカラーターゲット。
+struct RenderTarget
+{
+  void* data;
+  size_t size;
+  int width;
+  int height;
+  size_t stride;
+};
+
 // ラスタカーネルに渡す共通の実行情報。
 // positionは必須のクリップ座標、varyingはPS入力順に照合済みの属性。
 /// @brief ラスタカーネルの実行情報。
@@ -79,7 +90,7 @@ struct RasterJob
   std::span<const Stream> varying;
   std::span<const uint16_t> indices;
   const void* uniform;
-  const FramebufferView& target;
+  const RenderTarget& target;
   const DepthBufferView* depth = nullptr;
 };
 // VSの入出力インターフェースと専用頂点カーネルの入口。
@@ -98,7 +109,7 @@ struct PixelDesc
 };
 // Uniformを束縛した型消去済みシェーダー。Uniformの実体はコピーしない。
 /// @brief Uniformを参照として束縛したシェーダー。
-template <class Desc>
+template <class Desc, class Output = void>
 struct BoundShader
 {
   Desc shader;
@@ -106,7 +117,7 @@ struct BoundShader
 };
 // 型付きの登録済みシェーダー。operator()は実行せずUniformの参照を束縛する。
 /// @brief Uniformの型を保持する登録済みシェーダー。
-template <class Desc, class U>
+template <class Desc, class U, class Output = void>
 struct Shader
 {
   Desc desc;
@@ -115,7 +126,7 @@ struct Shader
   /// @return 束縛済みシェーダー。
   auto operator()(const U& u) const
   {
-    return BoundShader<Desc>{desc, &u};
+    return BoundShader<Desc, Output>{desc, &u};
   }
 };
 

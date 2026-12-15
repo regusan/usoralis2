@@ -62,36 +62,41 @@ struct Mesh
   size_t vertexCount;                  ///< 頂点数。
 };
 
-/// @brief ビルドターゲットで解像度と画素形式を固定した非所有の描画先。
-struct FramebufferView
+/// @brief 行優先の非所有バッファビュー。実体はDraw完了まで保持する。
+template <class Pixel>
+struct BufferView
 {
-#if defined(USORALIS_FRAMEBUFFER_WIDTH)
-  static constexpr int Width = USORALIS_FRAMEBUFFER_WIDTH;
-#else
-  static constexpr int Width = 320;
-#endif
-  static constexpr int Height = 240;
-  static constexpr size_t PixelCount = Width * Height;
-#if defined(USORALIS_FRAMEBUFFER_RGB565)
-  using Pixel = Rgb565;
-#else
-  using Pixel = Color;
-#endif
-  std::span<Pixel, PixelCount> pixels;
+  std::span<Pixel> pixels;  ///< 左上の要素から参照できる領域。
+  int width;                ///< ビューの幅。
+  int height;               ///< ビューの高さ。
+  size_t stride;            ///< 行先頭間の要素数。バイト数ではない。
 };
 
-/// @brief 固定解像度の非所有D16_UNORMバッファ。クリアは呼び出し側で行う。
-struct DepthBufferView
+template <class Pixel, size_t N>
+BufferView(std::span<Pixel, N>, int, int, size_t) -> BufferView<Pixel>;
+template <class Pixel, size_t N>
+BufferView(std::array<Pixel, N>&, int, int, size_t) -> BufferView<Pixel>;
+template <class Pixel, size_t N>
+BufferView(Pixel (&)[N], int, int, size_t) -> BufferView<Pixel>;
+
+namespace detail
 {
-  std::span<uint16_t, FramebufferView::PixelCount> values;
-};
+/// @brief ターゲットの型を描画カーネル境界で消去する。
+template <class Pixel>
+RenderTarget EraseTarget(BufferView<Pixel> target)
+{
+  return {target.pixels.data(), target.pixels.size(), target.width,
+          target.height, target.stride};
+}
+}  // namespace detail
 
 /// @brief Uniformを束縛した頂点シェーダー。
 /// @note Uniformの実体はDraw完了まで保持する。
 using BoundVertexShader = detail::BoundShader<detail::VertexDesc>;
 /// @brief Uniformを束縛したピクセルシェーダー。
 /// @note Uniformの実体はDraw完了まで保持する。
-using BoundPixelShader = detail::BoundShader<detail::PixelDesc>;
+template <class Pixel>
+using BoundPixelShader = detail::BoundShader<detail::PixelDesc, Pixel>;
 
 /// @brief 属性配列から非所有のSoAビューを生成する。
 /// @tparam T 属性の型。
@@ -119,7 +124,8 @@ enum class DrawResult : uint8_t
   Success,
   InvalidMesh,
   InvalidAttribute,
-  InsufficientWorkspace
+  InsufficientWorkspace,
+  InvalidTarget
 };
 
 /// @brief 直近のDrawの頂点キャッシュ統計。
@@ -149,7 +155,21 @@ struct RenderStorage
   }
 };
 
+class Pipeline;
 class MeshBinding;
+
+namespace detail
+{
+/// @brief ユーザー定義の画素型に依存しない描画の準備と投入。
+struct DrawAccess
+{
+  static DrawResult Prepare(Pipeline&, BoundVertexShader,
+                            BoundShader<PixelDesc>);
+  static DrawResult Execute(RenderContext&, const Pipeline&, const MeshBinding&,
+                            BoundVertexShader, BoundShader<PixelDesc>,
+                            const RenderTarget&, const DepthBufferView*);
+};
+}  // namespace detail
 
 /// @brief 頂点・ピクセルシェーダー間のリンク結果。MeshやUniformは保持しない。
 class Pipeline
@@ -165,12 +185,8 @@ class Pipeline
   }
 
  private:
-  friend DrawResult PreparePipeline(Pipeline&, BoundVertexShader,
-                                    BoundPixelShader);
   friend DrawResult BindMesh(MeshBinding&, const Pipeline&, const Mesh&);
-  friend DrawResult Draw(RenderContext&, const Pipeline&, const MeshBinding&,
-                         BoundVertexShader, BoundPixelShader, FramebufferView,
-                         const DepthBufferView*);
+  friend struct detail::DrawAccess;
 
   detail::VertexDesc vertex_{};
   detail::PixelDesc pixel_{};
@@ -187,9 +203,7 @@ class MeshBinding
 {
  private:
   friend DrawResult BindMesh(MeshBinding&, const Pipeline&, const Mesh&);
-  friend DrawResult Draw(RenderContext&, const Pipeline&, const MeshBinding&,
-                         BoundVertexShader, BoundPixelShader, FramebufferView,
-                         const DepthBufferView*);
+  friend struct detail::DrawAccess;
 
   std::span<const uint16_t> indices_;
   std::span<const detail::AttributeDesc> vertexInputs_;
@@ -198,19 +212,30 @@ class MeshBinding
 };
 
 /// @brief シェーダー間の属性をリンクして必要な作業領域を計算する。
+template <class Pixel>
 DrawResult PreparePipeline(Pipeline& pipeline, BoundVertexShader vs,
-                           BoundPixelShader ps);
+                           BoundPixelShader<Pixel> ps)
+{
+  return detail::DrawAccess::Prepare(pipeline, vs, {ps.shader, ps.uniform});
+}
 
 /// @brief Indexと頂点入力を検証し、Pipelineで使えるMeshBindingを作る。
 DrawResult BindMesh(MeshBinding& binding, const Pipeline& pipeline,
                     const Mesh& mesh);
 
-/// @brief 事前リンク済みのMeshを描画する。ターゲットのクリアは行わない。
-/// @note UniformはDrawごとに差し替え可能。depthがnullptrなら深度テストなし。
+/// @brief 事前リンク済みのMeshを描画する。クリアは行わない。
+/// @note PSの戻り値とカラーターゲットの要素型は一致させる。
+/// @note 深度は同じ幅と高さのD16。depthがnullptrなら深度テストなし。
+template <class Pixel>
 DrawResult Draw(RenderContext& context, const Pipeline& pipeline,
                 const MeshBinding& binding, BoundVertexShader vs,
-                BoundPixelShader ps, FramebufferView target,
-                const DepthBufferView* depth = nullptr);
+                BoundPixelShader<Pixel> ps, BufferView<Pixel> target,
+                const DepthBufferView* depth = nullptr)
+{
+  return detail::DrawAccess::Execute(context, pipeline, binding, vs,
+                                     {ps.shader, ps.uniform},
+                                     detail::EraseTarget(target), depth);
+}
 
 }  // namespace usoralis
 

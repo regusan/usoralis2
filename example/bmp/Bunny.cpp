@@ -12,10 +12,11 @@ namespace usoralis::example
 /// @brief 全解像度のBunnyを描画し、BMPを出力する。
 bool RenderBunny(float angle, const char* path)
 {
-  std::array<FramebufferView::Pixel, FramebufferView::PixelCount> targetPixels;
-  std::array<uint16_t, FramebufferView::PixelCount> depthValues;
-  const FramebufferView Target{targetPixels};
-  const DepthBufferView Depth{depthValues};
+  constexpr int Width = 320, Height = 240;
+  std::array<Color, Width * Height> targetPixels;
+  std::array<uint16_t, Width * Height> depthValues;
+  const BufferView Target{targetPixels, Width, Height, Width};
+  const DepthBufferView Depth{depthValues, Width, Height, Width};
   depthValues.fill(0xffffu);
   targetPixels.fill({24, 32, 44});
   static RenderStorage<8192, 16> storage;
@@ -24,19 +25,25 @@ bool RenderBunny(float angle, const char* path)
   std::chrono::steady_clock::duration elapsed{};
   RenderBunnyScene(
       angle, bunny::Positions, bunny::Normals, bunny::Indices,
-      [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
+      static_cast<float>(Target.width) / Target.height,
+      [&](const Mesh& mesh, const BunnyVertexUniform& vu,
+          const BunnyPixelUniform& pu)
       {
+        constexpr auto Vertex = MakeVertexShader<BunnyVertexMain>();
+        constexpr auto Pixel = MakePixelShader<BunnyPixelMain>();
+        const auto Vs = Vertex(vu);
+        const auto Ps = Pixel(pu);
         const auto Start = std::chrono::steady_clock::now();
         Pipeline pipeline;
         MeshBinding binding;
-        result = PreparePipeline(pipeline, vs, ps);
+        result = PreparePipeline(pipeline, Vs, Ps);
         if (result == DrawResult::Success)
         {
           result = BindMesh(binding, pipeline, mesh);
         }
         if (result == DrawResult::Success)
         {
-          result = Draw(context, pipeline, binding, vs, ps, Target, &Depth);
+          result = Draw(context, pipeline, binding, Vs, Ps, Target, &Depth);
         }
         elapsed = std::chrono::steady_clock::now() - Start;
       });
@@ -61,8 +68,7 @@ bool RenderBunny(float angle, const char* path)
     std::cerr << "Bunny coverage too small: " << covered << '\n';
     return false;
   }
-  const auto BmpResult =
-      WriteBmp24(path, pixels, FramebufferView::Width, FramebufferView::Height);
+  const auto BmpResult = WriteBmp24(path, pixels, Width, Height);
   if (!BmpResult)
   {
     std::cerr << BmpErrorMessage(BmpResult.error()) << '\n';
