@@ -4,6 +4,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <span>
 #include <string_view>
 #include "detail/Types.hpp"
@@ -21,32 +24,22 @@
 namespace usoralis
 {
 
-/// @brief 2成分の浮動小数点ベクトル。
-struct Vec2
-{
-  float x, y;
-};
-/// @brief 4成分の浮動小数点ベクトル。
-struct Vec4
-{
-  float x, y, z, w;
-};
-/// @brief ベクトルを成分ごとに加算する。
-/// @param a 左辺。
-/// @param b 右辺。
-/// @return 加算結果。
-inline Vec2 operator+(Vec2 a, Vec2 b)
-{
-  return {a.x + b.x, a.y + b.y};
-}
-/// @brief ベクトルの各成分にスカラーを乗算する。
-/// @param a ベクトル。
-/// @param b スカラー。
-/// @return 乗算結果。
-inline Vec2 operator*(Vec2 a, float b)
-{
-  return {a.x * b, a.y * b};
-}
+/// @brief 2成分のGLM浮動小数点ベクトル。
+using Vec2 = glm::vec2;
+/// @brief 3成分のGLM浮動小数点ベクトル。
+using Vec3 = glm::vec3;
+/// @brief 4成分のGLM浮動小数点ベクトル。
+using Vec4 = glm::vec4;
+
+// SoA属性と頂点キャッシュは、パディングのないGLM型をバイトコピーする。
+static_assert(detail::AttributeValue<Vec2> && detail::AttributeValue<Vec3> &&
+              detail::AttributeValue<Vec4>);
+static_assert(sizeof(Vec2) == 2 * sizeof(float) &&
+              sizeof(Vec3) == 3 * sizeof(float) &&
+              sizeof(Vec4) == 4 * sizeof(float));
+static_assert(alignof(Vec2) == alignof(float) &&
+              alignof(Vec3) == alignof(float) &&
+              alignof(Vec4) == alignof(float));
 
 /// @brief ピクセル入力属性の補間方式。
 enum class Interpolation : uint8_t

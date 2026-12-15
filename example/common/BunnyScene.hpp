@@ -46,7 +46,7 @@ inline BunnyVertexOut BunnyVertexMain(const BunnyVertexIn& in,
                                       const BunnyVertexUniform& uniform)
 {
   const auto Clip = uniform.mvp * glm::vec4(in.position, 1.0f);
-  return {{Clip.x, Clip.y, Clip.z, Clip.w}, uniform.normalMatrix * in.normal};
+  return {Clip, uniform.normalMatrix * in.normal};
 }
 
 /// @brief 補間法線を正規化し、Lambert反射を求める。

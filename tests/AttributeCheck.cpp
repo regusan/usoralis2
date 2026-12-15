@@ -2,6 +2,7 @@
 #include "../example/common/Scene.hpp"
 
 #include <cmath>
+#include <concepts>
 #include <cstdlib>
 #include <iostream>
 #include <random>
@@ -10,6 +11,9 @@
 using namespace usoralis;
 using namespace usoralis::example;
 using namespace usoralis::detail;
+
+static_assert(std::same_as<Vec2, glm::vec2> && std::same_as<Vec3, glm::vec3> &&
+              std::same_as<Vec4, glm::vec4>);
 /// @brief 補間方式の検証に用いる入力属性。
 struct MixedIn
 {
@@ -42,7 +46,7 @@ double Area(Point a, Point b, Point p)
 /// @brief 同一スロットに衝突する三角形と通常の三角形を比較する。
 void CheckVertexCache()
 {
-  Vec2 positions[129]{};
+  glm::vec2 positions[129]{};
   Uv uv[129]{};
   positions[0] = {-0.8f, -0.8f};
   positions[1] = positions[64] = {0.8f, -0.8f};
@@ -156,9 +160,9 @@ Color DepthPixelMain(const DepthPixel&, const DepthUniform& uniform)
 /// @brief 複数Drawで深度を共有し、隠れたピクセルのPS実行を防ぐ。
 void CheckDepthDraw()
 {
-  const Vec4 Near[] = {{-0.75f, -0.75f, -0.5f, 1},
-                       {0.75f, -0.75f, -0.5f, 1},
-                       {0, 0.75f, -0.5f, 1}};
+  const glm::vec4 Near[] = {{-0.75f, -0.75f, -0.5f, 1},
+                            {0.75f, -0.75f, -0.5f, 1},
+                            {0, 0.75f, -0.5f, 1}};
   const Vec4 Far[] = {
       {-0.75f, -0.75f, 0.5f, 1}, {0.75f, -0.75f, 0.5f, 1}, {0, 0.75f, 0.5f, 1}};
   const Stream NearStreams[] = {SoA("clipPosition", Near)};
