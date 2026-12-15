@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include "PixelFormats.hpp"
 #include "detail/Types.hpp"
 
@@ -124,6 +125,7 @@ constexpr auto MakeVertexShader();
 /// @brief ピクセルシェーダーの記述子と専用カーネルを生成する。
 /// @tparam Main ピクセルシェーダー関数。
 /// @return Uniformを束縛可能なピクセルシェーダー。
+/// @note std::optional<Pixel>の空値は色と深度を書かずに破棄する。
 template <auto Main>
 constexpr auto MakePixelShader();
 
@@ -235,7 +237,7 @@ DrawResult BindMesh(MeshBinding& binding, const Pipeline& pipeline,
                     const Mesh& mesh);
 
 /// @brief 事前リンク済みのMeshを描画する。クリアは行わない。
-/// @note PSの戻り値とカラーターゲットの要素型は一致させる。
+/// @note PSはカラー要素型そのもの、またはそのstd::optionalを返す。
 /// @note 深度は同じ幅と高さのD16。depthがnullptrなら深度テストなし。
 /// @note ビューポート省略時はビュー全体を使う。
 template <class Pixel>

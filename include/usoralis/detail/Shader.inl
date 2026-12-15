@@ -231,6 +231,21 @@ inline float Edge(Vec2 a, Vec2 b, Vec2 p)
   return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 }
 
+/// @brief PSの戻り値から、格納する画素型と破棄の有無を取得する。
+template <class R>
+struct PixelOutput
+{
+  using Pixel = R;
+  static constexpr bool MayDiscard = false;
+};
+
+template <class P>
+struct PixelOutput<std::optional<P>>
+{
+  using Pixel = P;
+  static constexpr bool MayDiscard = true;
+};
+
 // Scanline2専用のラスタカーネル。
 #include "RasterScanline.inl"
 
@@ -262,7 +277,7 @@ constexpr auto MakePixelShader()
 {
   using S = detail::Signature<decltype(Main)>;
   return detail::Shader<detail::PixelDesc, typename S::Uniform,
-                        typename S::Out>{
+                        typename detail::PixelOutput<typename S::Out>::Pixel>{
       {detail::Attributes<typename S::In>, &detail::RasterKernel<Main>}};
 }
 

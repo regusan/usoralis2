@@ -219,21 +219,54 @@ inline WeightPlane MakeWeightPlane(Vec2 a, Vec2 b, float invArea)
   const float Dx = (a.y - b.y) * invArea, Dy = (b.x - a.x) * invArea;
   return {Dx, Dy, (a.x * b.y - a.y * b.x) * invArea};
 }
-/// @brief NDC深度をD16に変換し、LESSで比較・更新する。
-inline bool TestDepth(uint16_t* depth, float z)
+/// @brief NDC深度をD16で比較し、必要なら直ちに更新する。
+template <bool Write>
+inline bool TestDepth(uint16_t* depth, float z, uint16_t& value)
 {
   // クリップ範囲外と非有限値は書き込まない。
   if (!(z >= -1.0f && z <= 1.0f))
   {
     return false;
   }
-  const auto Value = static_cast<uint16_t>((z + 1.0f) * 32767.5f + 0.5f);
-  if (Value >= *depth)
+  value = static_cast<uint16_t>((z + 1.0f) * 32767.5f + 0.5f);
+  if (value >= *depth)
   {
     return false;
   }
-  *depth = Value;
+  if constexpr (Write)
+  {
+    *depth = value;
+  }
   return true;
+}
+
+/// @brief LESS比較と即時書き込みを行う。
+inline bool TestDepth(uint16_t* depth, float z)
+{
+  uint16_t value = 0;
+  return TestDepth<true>(depth, z, value);
+}
+
+/// @brief 破棄可能なPSでは、色が得られてから深度も更新する。
+template <class R>
+void StorePixel(typename PixelOutput<R>::Pixel& dst, uint16_t* depth,
+                uint16_t depthValue, R&& result)
+{
+  if constexpr (PixelOutput<R>::MayDiscard)
+  {
+    if (result)
+    {
+      if (depth)
+      {
+        *depth = depthValue;
+      }
+      dst = std::move(*result);
+    }
+  }
+  else
+  {
+    dst = std::move(result);
+  }
 }
 
 // 比較用の従来カーネル（1三角形）と同じ補間・シェーダーを用いるフォールバック。
@@ -249,7 +282,8 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
   {
     return;
   }
-  using Pixel = typename Signature<decltype(Main)>::Out;
+  using Output = PixelOutput<typename Signature<decltype(Main)>::Out>;
+  using Pixel = typename Output::Pixel;
   auto* const Pixels = static_cast<Pixel*>(job.target.data);
   const auto& region = job.region;
   for (int y = region.bounds.y0; y < region.bounds.y1; ++y)
@@ -272,8 +306,11 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
       {
         continue;
       }
-      if (DepthRow && !TestDepth(DepthRow + x,
-                                 b.x * ndcZ[0] + b.y * ndcZ[1] + b.z * ndcZ[2]))
+      uint16_t depthValue = 0;
+      if (DepthRow &&
+          !TestDepth<!Output::MayDiscard>(
+              DepthRow + x, b.x * ndcZ[0] + b.y * ndcZ[1] + b.z * ndcZ[2],
+              depthValue))
       {
         continue;
       }
@@ -284,7 +321,8 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
         corrected = {b.x * invW[0] / W, b.y * invW[1] / W, b.z * invW[2] / W,
                      0};
       }
-      DstRow[x] = Main(Interpolate(values, b, corrected), uniform);
+      StorePixel(DstRow[x], DepthRow ? DepthRow + x : nullptr, depthValue,
+                 Main(Interpolate(values, b, corrected), uniform));
     }
   }
 }
@@ -523,7 +561,8 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
   }
   const float ZDx = (ndcZ[0] - ndcZ[2]) * B0.dx + (ndcZ[1] - ndcZ[2]) * B1.dx;
   const float ZDy = (ndcZ[0] - ndcZ[2]) * B0.dy + (ndcZ[1] - ndcZ[2]) * B1.dy;
-  using Pixel = typename Signature<decltype(Main)>::Out;
+  using Output = PixelOutput<typename Signature<decltype(Main)>::Out>;
+  using Pixel = typename Output::Pixel;
   auto* const Pixels = static_cast<Pixel*>(job.target.data);
   auto span = [&](int y, int left, int right)
   {
@@ -538,15 +577,25 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
         job.depth ? job.depth->pixels.data() + Row * job.depth->stride + left
                   : nullptr;
     float z = ndcZ[2] + ZDx * Px + ZDy * Py;
-    auto pass = [&]
+    auto pass = [&](uint16_t& depthValue)
     {
       if (!depth)
       {
         return true;
       }
-      const bool Passed = TestDepth(depth++, z);
+      const bool Passed =
+          TestDepth<!Output::MayDiscard>(depth++, z, depthValue);
       z += ZDx;
       return Passed;
+    };
+    auto shade = [&](auto input)
+    {
+      auto* const SampleDepth = depth;
+      uint16_t depthValue = 0;
+      if (pass(depthValue))
+      {
+        StorePixel(*dst, SampleDepth, depthValue, Main(input(), uniform));
+      }
     };
     if constexpr (HasPerspective<In>())
     {
@@ -554,11 +603,11 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
       const float Step = invWDx;
       for (int x = left; x < right; ++x)
       {
-        if (pass())
-        {
-          const float Reciprocal = 1.0f / denominator;
-          *dst = Main(ResolvePerspective(value, Reciprocal), uniform);
-        }
+        shade(
+            [&]
+            {
+              return ResolvePerspective(value, 1.0f / denominator);
+            });
         ++dst;
         AdvanceAttributes(value, Dx);
         denominator += Step;
@@ -568,10 +617,11 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
     {
       for (int x = left; x < right; ++x)
       {
-        if (pass())
-        {
-          *dst = Main(value, uniform);
-        }
+        shade(
+            [&]() -> const In&
+            {
+              return value;
+            });
         ++dst;
         AdvanceAttributes(value, Dx);
       }
