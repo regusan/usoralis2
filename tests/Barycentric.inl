@@ -5,7 +5,7 @@ void RasterBarycentricKernel(const RasterJob& job)
   using S = Signature<decltype(Main)>;
   using In = typename S::In;
   using Pixel = typename S::Out;
-  auto* const pixels = static_cast<Pixel*>(job.target.data);
+  auto* const Pixels = static_cast<Pixel*>(job.target.data);
   const auto& uniform = *static_cast<const typename S::Uniform*>(job.uniform);
   for (size_t t = 0; t < job.indices.size(); t += 3)
   {
@@ -26,8 +26,11 @@ void RasterBarycentricKernel(const RasterJob& job)
       invW[i] = 1.0f / Clip.w;
       ndcZ[i] = Clip.z * invW[i];
       p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
-      screen[i] = {job.region.x + (p[i].x + 1) * (job.region.width * 0.5f),
-                   job.region.y + (1 - p[i].y) * (job.region.height * 0.5f)};
+      screen[i] = {
+          static_cast<float>(job.region.x) +
+              (p[i].x + 1) * (static_cast<float>(job.region.width) * 0.5f),
+          static_cast<float>(job.region.y) +
+              (1 - p[i].y) * (static_cast<float>(job.region.height) * 0.5f)};
       // 非有限座
       if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
             screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
@@ -78,7 +81,7 @@ void RasterBarycentricKernel(const RasterJob& job)
                   Px = static_cast<float>(left) + 0.5f;
       float w0 = B0.dx * Px + B0.dy * Py + B0.base,
             w1 = B1.dx * Px + B1.dy * Py + B1.base;
-      auto* dst = pixels + static_cast<size_t>(y) * job.target.stride + left;
+      auto* dst = Pixels + static_cast<size_t>(y) * job.target.stride + left;
       for (int x = left; x < right; ++x)
       {
         shade(dst++, w0, w1);

@@ -342,7 +342,7 @@ void DrawBunny(DisplayTarget target, float angle, int shader,
   std::ranges::fill(depth.pixels, uint16_t{0xffff});
   RenderBunnyScene(
       angle, positions, normals, indices,
-      static_cast<float>(target.width) / target.height,
+      static_cast<float>(target.width) / static_cast<float>(target.height),
       [&](const Mesh& mesh, const BunnyVertexUniform& vu,
           const BunnyPixelUniform& pu)
       {

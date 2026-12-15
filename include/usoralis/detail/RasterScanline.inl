@@ -250,27 +250,29 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
     return;
   }
   using Pixel = typename Signature<decltype(Main)>::Out;
-  auto* const pixels = static_cast<Pixel*>(job.target.data);
+  auto* const Pixels = static_cast<Pixel*>(job.target.data);
   const auto& region = job.region;
   for (int y = region.bounds.y0; y < region.bounds.y1; ++y)
   {
     const auto Row = static_cast<size_t>(y);
-    auto* const dstRow = pixels + Row * job.target.stride;
-    auto* const depthRow =
+    auto* const DstRow = Pixels + Row * job.target.stride;
+    auto* const DepthRow =
         job.depth ? job.depth->pixels.data() + Row * job.depth->stride
                   : nullptr;
     for (int x = region.bounds.x0; x < region.bounds.x1; ++x)
     {
-      const Vec2 Q{
-          2 * (static_cast<float>(x - region.x) + 0.5f) / region.width - 1,
-          1 - 2 * (static_cast<float>(y - region.y) + 0.5f) / region.height};
+      const Vec2 Q{2 * (static_cast<float>(x - region.x) + 0.5f) /
+                           static_cast<float>(region.width) -
+                       1,
+                   1 - 2 * (static_cast<float>(y - region.y) + 0.5f) /
+                           static_cast<float>(region.height)};
       Vec4 b{Edge(p[1], p[2], Q) / Area, Edge(p[2], p[0], Q) / Area,
              Edge(p[0], p[1], Q) / Area, 0};
       if (b.x < 0 || b.y < 0 || b.z < 0)
       {
         continue;
       }
-      if (depthRow && !TestDepth(depthRow + x,
+      if (DepthRow && !TestDepth(DepthRow + x,
                                  b.x * ndcZ[0] + b.y * ndcZ[1] + b.z * ndcZ[2]))
       {
         continue;
@@ -282,7 +284,7 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
         corrected = {b.x * invW[0] / W, b.y * invW[1] / W, b.z * invW[2] / W,
                      0};
       }
-      dstRow[x] = Main(Interpolate(values, b, corrected), uniform);
+      DstRow[x] = Main(Interpolate(values, b, corrected), uniform);
     }
   }
 }
@@ -482,8 +484,11 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
     invW[i] = 1.0f / C.w;
     ndcZ[i] = C.z * invW[i];
     p[i] = {C.x * invW[i], C.y * invW[i]};
-    screen[i] = {job.region.x + (p[i].x + 1) * (job.region.width * 0.5f),
-                 job.region.y + (1 - p[i].y) * (job.region.height * 0.5f)};
+    screen[i] = {
+        static_cast<float>(job.region.x) +
+            (p[i].x + 1) * (static_cast<float>(job.region.width) * 0.5f),
+        static_cast<float>(job.region.y) +
+            (1 - p[i].y) * (static_cast<float>(job.region.height) * 0.5f)};
     if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
           screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
     {
@@ -519,7 +524,7 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
   const float ZDx = (ndcZ[0] - ndcZ[2]) * B0.dx + (ndcZ[1] - ndcZ[2]) * B1.dx;
   const float ZDy = (ndcZ[0] - ndcZ[2]) * B0.dy + (ndcZ[1] - ndcZ[2]) * B1.dy;
   using Pixel = typename Signature<decltype(Main)>::Out;
-  auto* const pixels = static_cast<Pixel*>(job.target.data);
+  auto* const Pixels = static_cast<Pixel*>(job.target.data);
   auto span = [&](int y, int left, int right)
   {
     // 毎行、頂点2を原点として初期化し、行をまたぐ累積誤差を避ける。
@@ -528,7 +533,7 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
     auto value = StartAttributes(Planes, Px, Py);
     const auto Dx = Planes.dx;
     const auto Row = static_cast<size_t>(y);
-    auto* dst = pixels + Row * job.target.stride + left;
+    auto* dst = Pixels + Row * job.target.stride + left;
     auto* depth =
         job.depth ? job.depth->pixels.data() + Row * job.depth->stride + left
                   : nullptr;

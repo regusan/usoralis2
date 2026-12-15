@@ -8,7 +8,7 @@ void RasterInitialKernel(const RasterJob& job)
   using S = Signature<decltype(Main)>;
   using In = typename S::In;
   using Pixel = typename S::Out;
-  auto* const pixels = static_cast<Pixel*>(job.target.data);
+  auto* const Pixels = static_cast<Pixel*>(job.target.data);
   const auto& region = job.region;
   const auto& uniform = *static_cast<const typename S::Uniform*>(job.uniform);
   // インデックス3個を1三角形として処理する。
@@ -40,9 +40,11 @@ void RasterInitialKernel(const RasterJob& job)
       for (int x = region.bounds.x0; x < region.bounds.x1; ++x)
       {
         // ピクセル中心をNDC座標に変換する（画面のY軸は下向き）。
-        const Vec2 Q{
-            2 * (static_cast<float>(x - region.x) + 0.5f) / region.width - 1,
-            1 - 2 * (static_cast<float>(y - region.y) + 0.5f) / region.height};
+        const Vec2 Q{2 * (static_cast<float>(x - region.x) + 0.5f) /
+                             static_cast<float>(region.width) -
+                         1,
+                     1 - 2 * (static_cast<float>(y - region.y) + 0.5f) /
+                             static_cast<float>(region.height)};
         // 各対辺の面積比から画面空間の重心座標を求める。
         Vec4 b{Edge(p[1], p[2], Q) / Area, Edge(p[2], p[0], Q) / Area,
                Edge(p[0], p[1], Q) / Area, 0};
@@ -61,7 +63,7 @@ void RasterInitialKernel(const RasterJob& job)
                        0};
         }
         // PixelInを補間で生成し、PSを実行してRGBを書き込む。深度テストは未実装。
-        pixels[static_cast<size_t>(y) * job.target.stride + x] =
+        Pixels[static_cast<size_t>(y) * job.target.stride + x] =
             Main(Interpolate(values, b, corrected), uniform);
       }
     }

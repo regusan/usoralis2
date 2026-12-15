@@ -25,7 +25,7 @@ bool RenderBunny(float angle, const char* path)
   std::chrono::steady_clock::duration elapsed{};
   RenderBunnyScene(
       angle, bunny::Positions, bunny::Normals, bunny::Indices,
-      static_cast<float>(Target.width) / Target.height,
+      static_cast<float>(Target.width) / static_cast<float>(Target.height),
       [&](const Mesh& mesh, const BunnyVertexUniform& vu,
           const BunnyPixelUniform& pu)
       {
