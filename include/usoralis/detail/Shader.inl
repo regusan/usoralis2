@@ -147,7 +147,7 @@ struct Signature<R (*)(const I&, const U&)>
 
 // VSごとに1つ生成される頂点処理ループ。Mesh型・PS型に依存しない。
 // Mainは非型テンプレート引数なので、呼び出し先がコンパイル時に確定する。
-/// @brief 登録済み頂点シェーダーを全頂点に適用する。
+/// @brief 登録済み頂点シェーダーを指定範囲の頂点に適用する。
 template <auto Main>
 void VertexKernel(const VertexJob& job)
 {
@@ -155,11 +155,10 @@ void VertexKernel(const VertexJob& job)
   using In = typename S::In;
   using Out = typename S::Out;
   const auto& uniform = *static_cast<const typename S::Uniform*>(job.uniform);
-  // 現在はMesh全頂点を処理する。将来はメッシュレット単位へ置き換え可能。
   for (size_t v = 0; v < job.count; ++v)
   {
     // 必要な属性からVertexInを構築してVSを実行する（インライン化可能）。
-    Out out = Main(Gather<In>(job.input, v), uniform);
+    Out out = Main(Gather<In>(job.input, job.first + v), uniform);
     // VertexOutをメンバーごとに分解し、必要な出力先にSoA形式で書き込む。
     size_t i = 0;
     Fields<Out>(
@@ -168,7 +167,8 @@ void VertexKernel(const VertexJob& job)
           // 未使用出力にはバッファを確保せず、書き込みもしない
           if (auto* dst = job.output[i++])
           {
-            std::memcpy(dst + v * sizeof(out.*M), &(out.*M), sizeof(out.*M));
+            std::memcpy(dst + (job.outputFirst + v) * sizeof(out.*M), &(out.*M),
+                        sizeof(out.*M));
           }
         });
   }
@@ -231,6 +231,21 @@ inline float Edge(Vec2 a, Vec2 b, Vec2 p)
   return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 }
 
+/// @brief PSの戻り値から、格納する画素型と破棄の有無を取得する。
+template <class R>
+struct PixelOutput
+{
+  using Pixel = R;
+  static constexpr bool MayDiscard = false;
+};
+
+template <class P>
+struct PixelOutput<std::optional<P>>
+{
+  using Pixel = P;
+  static constexpr bool MayDiscard = true;
+};
+
 // Scanline2専用のラスタカーネル。
 #include "RasterScanline.inl"
 
@@ -261,7 +276,8 @@ template <auto Main>
 constexpr auto MakePixelShader()
 {
   using S = detail::Signature<decltype(Main)>;
-  return detail::Shader<detail::PixelDesc, typename S::Uniform>{
+  return detail::Shader<detail::PixelDesc, typename S::Uniform,
+                        typename detail::PixelOutput<typename S::Out>::Pixel>{
       {detail::Attributes<typename S::In>, &detail::RasterKernel<Main>}};
 }
 

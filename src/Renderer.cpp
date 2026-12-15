@@ -1,136 +1,365 @@
 #include <usoralis/Renderer.hpp>
 
+#include <algorithm>
+#include <cstring>
 #include <limits>
-#include <stdexcept>
-#include <string>
-#include <vector>
-
-namespace usoralis::detail
-{
-// この翻訳単位でしか使用しない動的リンク処理。
-namespace
-{
-// 必要な属性の位置を検索し、名前・型・サイズ・アラインメントの互換性を確認する。
-/// @brief 要求された属性を照合し、ストリームの添字を返す。
-size_t Find(std::span<const Stream> streams, AttributeDesc wanted)
-{
-  size_t found = streams.size();
-  for (size_t i = 0; i < streams.size(); ++i)
-  {
-    const auto& a = streams[i].desc;
-    // HASHで候補を絞り、名前でも比較して衝突に対処する
-    if (a.hash != wanted.hash || a.name != wanted.name)
-    {
-      continue;
-    }
-    if (found != streams.size() || a.type != wanted.type ||
-        a.size != wanted.size || a.alignment != wanted.alignment)
-    {
-      throw std::runtime_error("invalid attribute: " +
-                               std::string(wanted.name));
-    }
-    found = i;
-  }
-  if (found == streams.size())
-  {
-    throw std::runtime_error("missing attribute: " + std::string(wanted.name));
-  }
-  return found;
-}
-
-// 要求された属性順にストリーム記述子を並べ直す。元の頂点データは移動しない。
-/// @brief 要求された属性順にストリームを並べ直す。
-std::vector<Stream> Link(std::span<const Stream> streams,
-                         std::span<const AttributeDesc> required)
-{
-  std::vector<Stream> result;
-  for (auto attr : required)
-  {
-    result.push_back(streams[Find(streams, attr)]);
-  }
-  return result;
-}
-
-}  // namespace
-}  // namespace usoralis::detail
 
 namespace usoralis
 {
-
-// シェーダーの組み合わせに依存しない共通の描画処理。
-void Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
-          Framebuffer& target)
+namespace
 {
-  using detail::DescribeField;
-  using detail::Find;
-  using detail::Link;
+constexpr size_t CacheSize = Pipeline::CacheSize;
+constexpr size_t TriangleSize = 3;
+constexpr size_t MaxAttributes = Pipeline::MaxAttributes;
 
-  // 1. 入力検証: 三角形のインデックス数と参照範囲を確認する。
-  if (mesh.indices.size() % 3)
+/// @brief 属性の名前と型が一致するか検証する。
+bool Matches(const detail::AttributeDesc& a, const detail::AttributeDesc& b)
+{
+  return a.hash == b.hash && a.name == b.name && a.type == b.type &&
+         a.size == b.size && a.alignment == b.alignment;
+}
+
+/// @brief 要求された属性の位置を検索する。重複・不一致は失敗。
+template <class T, class Get>
+size_t Find(std::span<const T> source, const detail::AttributeDesc& wanted,
+            Get get)
+{
+  size_t found = source.size();
+  for (size_t i = 0; i < source.size(); ++i)
   {
-    throw std::runtime_error("invalid triangles");
+    const auto& a = get(source[i]);
+    if (a.name != wanted.name)
+    {
+      continue;
+    }
+    if (found != source.size() || !Matches(a, wanted))
+    {
+      return source.size();
+    }
+    found = i;
+  }
+  return found;
+}
+/// @brief 最終行の末尾まで要素が存在するか、乗算のオーバーフローなしに調べる。
+bool FitsTarget(size_t size, int width, int height, size_t stride)
+{
+  if (width <= 0 || height <= 0)
+  {
+    return false;
+  }
+  const auto Width = static_cast<size_t>(width);
+  if (stride < Width || size < Width)
+  {
+    return false;
+  }
+  return static_cast<size_t>(height - 1) <= (size - Width) / stride;
+}
+/// @brief オーバーフローさせずビューポートとビューの交差を求める。
+detail::RasterRegion MakeRegion(const detail::RenderTarget& target,
+                                const Viewport& viewport)
+{
+  const auto Clamp = [](int64_t value, int limit)
+  {
+    return static_cast<int>(std::clamp<int64_t>(value, 0, limit));
+  };
+  return {
+      viewport.x,
+      viewport.y,
+      viewport.width,
+      viewport.height,
+      {Clamp(viewport.x, target.width),
+       Clamp(static_cast<int64_t>(viewport.x) + viewport.width, target.width),
+       Clamp(viewport.y, target.height),
+       Clamp(static_cast<int64_t>(viewport.y) + viewport.height,
+             target.height)}};
+}
+/// @brief Draw単位で非既定の深度比較を選択する。
+detail::DepthPredicate SelectDepthCompare(DepthCompare compare)
+{
+  switch (compare)
+  {
+    case DepthCompare::Never:
+      return [](const uint16_t*, uint16_t)
+      {
+        return false;
+      };
+    case DepthCompare::Less:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value < *stored;
+      };
+    case DepthCompare::LessEqual:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value <= *stored;
+      };
+    case DepthCompare::Equal:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value == *stored;
+      };
+    case DepthCompare::NotEqual:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value != *stored;
+      };
+    case DepthCompare::GreaterEqual:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value >= *stored;
+      };
+    case DepthCompare::Greater:
+      return [](const uint16_t* stored, uint16_t value)
+      {
+        return value > *stored;
+      };
+    case DepthCompare::Always:
+      return [](const uint16_t*, uint16_t)
+      {
+        return true;
+      };
+  }
+  return nullptr;
+}
+}  // namespace
+
+DrawResult detail::DrawAccess::Prepare(Pipeline& pipeline, BoundVertexShader vs,
+                                       BoundShader<PixelDesc> ps)
+{
+  pipeline.ready_ = false;
+  if (vs.shader.input.size() > MaxAttributes ||
+      vs.shader.output.size() > MaxAttributes ||
+      ps.shader.input.size() > MaxAttributes)
+  {
+    return DrawResult::InvalidAttribute;
+  }
+
+  auto& slots = pipeline.slots_;
+  auto desc = [](const detail::AttributeDesc& a) -> const detail::AttributeDesc&
+  {
+    return a;
+  };
+  const auto Position =
+      Find(vs.shader.output, detail::DescribeField<Vec4>("clipPosition"), desc);
+  if (Position == vs.shader.output.size())
+  {
+    return DrawResult::InvalidAttribute;
+  }
+  for (size_t i = 0; i < ps.shader.input.size(); ++i)
+  {
+    slots[i] = Find(vs.shader.output, ps.shader.input[i], desc);
+    if (slots[i] == vs.shader.output.size())
+    {
+      return DrawResult::InvalidAttribute;
+    }
+  }
+
+  // バイト列としてコピーするため型付きアクセスやパディングは不要。
+  constexpr auto Invalid = std::numeric_limits<size_t>::max();
+  auto& offsets = pipeline.offsets_;
+  offsets.fill(Invalid);
+  size_t used = 0;
+  auto allocate = [&](size_t slot)
+  {
+    if (offsets[slot] != Invalid)
+    {
+      return true;
+    }
+    const auto Size = vs.shader.output[slot].size;
+    if (!Size || Size > (Invalid - used) / (CacheSize + TriangleSize))
+    {
+      return false;
+    }
+    offsets[slot] = used;
+    used += Size * (CacheSize + TriangleSize);
+    return true;
+  };
+  if (!allocate(Position))
+  {
+    return DrawResult::InvalidAttribute;
+  }
+  for (size_t i = 0; i < ps.shader.input.size(); ++i)
+  {
+    if (!allocate(slots[i]))
+    {
+      return DrawResult::InvalidAttribute;
+    }
+  }
+  pipeline.vertex_ = vs.shader;
+  pipeline.pixel_ = ps.shader;
+  pipeline.position_ = Position;
+  pipeline.requiredBytes_ = used;
+  pipeline.ready_ = true;
+  return DrawResult::Success;
+}
+
+DrawResult BindMesh(MeshBinding& binding, const Pipeline& pipeline,
+                    const Mesh& mesh)
+{
+  binding.ready_ = false;
+  if (!pipeline.ready_)
+  {
+    return DrawResult::InvalidAttribute;
+  }
+  if (mesh.indices.size() % TriangleSize)
+  {
+    return DrawResult::InvalidMesh;
   }
   for (auto i : mesh.indices)
   {
     if (i >= mesh.vertexCount)
     {
-      throw std::runtime_error("invalid index");
+      return DrawResult::InvalidMesh;
     }
   }
-  // 2. Mesh → VS: 必要な属性を検索し、VertexInの宣言順に並べる。
-  const auto VertexInput = Link(mesh.attributes, vs.shader.input);
-  for (const auto& stream : VertexInput)
+  auto streamDesc = [](const Stream& s) -> const detail::AttributeDesc&
   {
-    if (stream.count < mesh.vertexCount || (mesh.vertexCount && !stream.data))
-    {
-      throw std::runtime_error("invalid stream length");
-    }
-  }
-
-  // 3. VS → PS: VSの全出力を記述し、必要な出力スロットを検索する。
-  std::vector<Stream> outputs;
-  for (auto desc : vs.shader.output)
-  {
-    outputs.push_back({desc, nullptr, mesh.vertexCount});
-  }
-  // clipPositionはPSが要求しなくてもラスタライザに必須。
-  const auto Position = Find(outputs, DescribeField<Vec4>("clipPosition"));
-  std::vector<size_t> slots;
-  for (auto desc : ps.shader.input)
-  {
-    slots.push_back(Find(outputs, desc));
-  }
-
-  // 4. 中間SoAの実体と、VSへ渡す書き込みポインタ配列を準備する。
-  std::vector<std::vector<std::byte>> storage(outputs.size());
-  std::vector<std::byte*> write(outputs.size(), nullptr);
-  // サンプルではvectorでMesh全体分を確保する。実機向けの固定バッファ化は未実装。
-  auto allocate = [&](size_t slot)
-  {
-    const auto Size = outputs[slot].desc.size;
-    if (mesh.vertexCount > std::numeric_limits<size_t>::max() / Size)
-    {
-      throw std::runtime_error("varying buffer size overflow");
-    }
-    storage[slot].resize(mesh.vertexCount * Size);
-    write[slot] = storage[slot].data();
-    outputs[slot].data = write[slot];
+    return s.desc;
   };
-  allocate(Position);
-  for (auto slot : slots)
+  for (size_t i = 0; i < pipeline.vertex_.input.size(); ++i)
   {
-    if (slot != Position)
+    const auto Slot =
+        Find(mesh.attributes, pipeline.vertex_.input[i], streamDesc);
+    if (Slot == mesh.attributes.size())
     {
-      allocate(slot);
+      return DrawResult::InvalidAttribute;
+    }
+    binding.input_[i] = mesh.attributes[Slot];
+    if (binding.input_[i].count < mesh.vertexCount ||
+        (mesh.vertexCount && !binding.input_[i].data))
+    {
+      return DrawResult::InvalidMesh;
     }
   }
-  // PS入力順に並べた読み出し用ストリームを作る。
-  const auto PixelInput = Link(outputs, ps.shader.input);
 
-  // 5. カーネル実行: 頂点処理完了後、同じ中間SoAをラスタカーネルから参照する。
-  vs.shader.execute({VertexInput, write, mesh.vertexCount, vs.uniform});
-  ps.shader.execute(
-      {outputs[Position], PixelInput, mesh.indices, ps.uniform, target});
+  binding.indices_ = mesh.indices;
+  binding.vertexInputs_ = pipeline.vertex_.input;
+  binding.ready_ = true;
+  return DrawResult::Success;
+}
+
+DrawResult detail::DrawAccess::Execute(
+    RenderContext& context, const Pipeline& pipeline,
+    const MeshBinding& binding, BoundVertexShader vs, BoundShader<PixelDesc> ps,
+    const RenderTarget& target, const DepthBufferView* depth,
+    const std::optional<Viewport>& viewport, DepthState depthState)
+{
+  context.cacheStats = {};
+  if (!FitsTarget(target.size, target.width, target.height, target.stride) ||
+      (depth &&
+       (depth->width != target.width || depth->height != target.height ||
+        !FitsTarget(depth->pixels.size(), depth->width, depth->height,
+                    depth->stride))))
+  {
+    return DrawResult::InvalidTarget;
+  }
+  if (viewport && (viewport->width <= 0 || viewport->height <= 0))
+  {
+    return DrawResult::InvalidViewport;
+  }
+  const auto Compare = SelectDepthCompare(depthState.compare);
+  if (!Compare)
+  {
+    return DrawResult::InvalidDepthState;
+  }
+  if (depthState.compare == DepthCompare::Always && !depthState.write)
+  {
+    depth = nullptr;
+  }
+  const bool DefaultDepth =
+      !depth || (depthState.compare == DepthCompare::Less && depthState.write);
+  const detail::DepthOperation DepthOp{DefaultDepth ? nullptr : Compare,
+                                       depthState.write};
+  // 同じシェーダーのUniformのみ差し替え可能。
+  if (!pipeline.ready_ || !binding.ready_ ||
+      binding.vertexInputs_.data() != pipeline.vertex_.input.data() ||
+      binding.vertexInputs_.size() != pipeline.vertex_.input.size() ||
+      pipeline.vertex_.execute != vs.shader.execute ||
+      pipeline.pixel_.execute != ps.shader.execute)
+  {
+    return DrawResult::InvalidAttribute;
+  }
+  if (pipeline.requiredBytes_ > context.workspace.size())
+  {
+    return DrawResult::InsufficientWorkspace;
+  }
+  const auto Region = viewport
+                          ? MakeRegion(target, *viewport)
+                          : detail::FullRegion(target.width, target.height);
+  if (Region.bounds.x0 >= Region.bounds.x1 ||
+      Region.bounds.y0 >= Region.bounds.y1)
+  {
+    return DrawResult::Success;
+  }
+  std::array<Stream, MaxAttributes> varying{};
+  std::array<std::byte*, MaxAttributes> write{};
+  for (size_t i = 0; i < pipeline.vertex_.output.size(); ++i)
+  {
+    if (pipeline.offsets_[i] != std::numeric_limits<size_t>::max())
+    {
+      write[i] = context.workspace.data() + pipeline.offsets_[i];
+    }
+  }
+  for (size_t i = 0; i < pipeline.pixel_.input.size(); ++i)
+  {
+    const auto Slot = pipeline.slots_[i];
+    const auto Attr = pipeline.vertex_.output[Slot];
+    varying[i] = {Attr, write[Slot] + Attr.size * CacheSize, TriangleSize};
+  }
+  if (pipeline.requiredBytes_ > context.peakBytes)
+  {
+    context.peakBytes = pipeline.requiredBytes_;
+  }
+  const auto Position = pipeline.position_;
+  const auto PositionAttr = pipeline.vertex_.output[Position];
+  const Stream Clip{PositionAttr,
+                    write[Position] + PositionAttr.size * CacheSize,
+                    TriangleSize};
+
+  // 32bitタグによりuint16の全範囲を使用可能。Drawごとに無効化する。
+  std::array<uint32_t, CacheSize> tags;
+  tags.fill(0xffffffffu);
+  constexpr uint16_t LocalIndices[] = {0, 1, 2};
+  detail::VertexJob vertexJob{
+      std::span(binding.input_).first(pipeline.vertex_.input.size()),
+      std::span(write).first(pipeline.vertex_.output.size()), 1, vs.uniform};
+  const detail::RasterJob Raster{
+      Clip,         std::span(varying).first(pipeline.pixel_.input.size()),
+      LocalIndices, ps.uniform,
+      target,       Region,
+      depth,        DepthOp};
+  for (size_t t = 0; t < binding.indices_.size(); t += TriangleSize)
+  {
+    for (size_t v = 0; v < TriangleSize; ++v)
+    {
+      const auto Index = binding.indices_[t + v];
+      const size_t Slot = Index & (CacheSize - 1);
+      if (tags[Slot] != Index)
+      {
+        vertexJob.first = Index;
+        vertexJob.outputFirst = Slot;
+        pipeline.vertex_.execute(vertexJob);
+        tags[Slot] = Index;
+        ++context.cacheStats.misses;
+      }
+      else
+      {
+        ++context.cacheStats.hits;
+      }
+      // 同一三角形内のキャッシュ衝突でも先行頂点が上書きされない。
+      for (size_t a = 0; a < pipeline.vertex_.output.size(); ++a)
+      {
+        if (write[a])
+        {
+          const auto Size = pipeline.vertex_.output[a].size;
+          std::memcpy(write[a] + (CacheSize + v) * Size, write[a] + Slot * Size,
+                      Size);
+        }
+      }
+    }
+    pipeline.pixel_.execute(Raster);
+  }
+  return DrawResult::Success;
 }
 
 }  // namespace usoralis

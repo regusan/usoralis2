@@ -10,11 +10,6 @@ struct RasterEdge
 {
   int32_t a, b, c;
 };  // E(x,y) = a*x+b*y+c（ピクセル中心、バイアス込み）
-/// @brief 描画範囲の半開区間。
-struct RasterBounds
-{
-  int x0, x1, y0, y1;
-};
 /// @brief 整数カバレッジ走査の初期化情報。
 struct CoverageSetup
 {
@@ -53,7 +48,8 @@ inline int32_t FixedEdge(FixedPoint a, FixedPoint b, FixedPoint p)
 /// @param screen 画面空間の三角形頂点。
 /// @param s 初期化先。
 /// @return 整数走査で扱える場合はtrue。
-inline bool SetupCoverage(const std::array<Vec2, 3>& screen, CoverageSetup& s)
+inline bool SetupCoverage(const std::array<Vec2, 3>& screen,
+                          RasterBounds bounds, CoverageSetup& s)
 {
   std::array<FixedPoint, 3> p;
   for (int i = 0; i < 3; ++i)
@@ -88,11 +84,10 @@ inline bool SetupCoverage(const std::array<Vec2, 3>& screen, CoverageSetup& s)
   auto maxX = MaxInt(p[0].x, MaxInt(p[1].x, p[2].x));
   auto minY = MinInt(p[0].y, MinInt(p[1].y, p[2].y));
   auto maxY = MaxInt(p[0].y, MaxInt(p[1].y, p[2].y));
-  s.box = {
-      MaxInt(0, CeilDiv(minX - Subpixel / 2, Subpixel)),
-      MinInt(Framebuffer::Width, FloorDiv(maxX - Subpixel / 2, Subpixel) + 1),
-      MaxInt(0, CeilDiv(minY - Subpixel / 2, Subpixel)),
-      MinInt(Framebuffer::Height, FloorDiv(maxY - Subpixel / 2, Subpixel) + 1)};
+  s.box = {MaxInt(bounds.x0, CeilDiv(minX - Subpixel / 2, Subpixel)),
+           MinInt(bounds.x1, FloorDiv(maxX - Subpixel / 2, Subpixel) + 1),
+           MaxInt(bounds.y0, CeilDiv(minY - Subpixel / 2, Subpixel)),
+           MinInt(bounds.y1, FloorDiv(maxY - Subpixel / 2, Subpixel) + 1)};
   for (int i = 0; i < 3; ++i)
   {
     const auto A = p[i], B = p[(i + 1) % 3];
@@ -224,11 +219,73 @@ inline WeightPlane MakeWeightPlane(Vec2 a, Vec2 b, float invArea)
   const float Dx = (a.y - b.y) * invArea, Dy = (b.x - a.x) * invArea;
   return {Dx, Dy, (a.x * b.y - a.y * b.x) * invArea};
 }
+/// @brief NDC深度をD16で比較し、必要なら直ちに更新する。
+template <bool Write, bool Default = true>
+inline bool TestDepth(uint16_t* depth, float z, uint16_t& value,
+                      const DepthOperation& op = {})
+{
+  // クリップ範囲外と非有限値は書き込まない。
+  if (!(z >= -1.0f && z <= 1.0f))
+  {
+    return false;
+  }
+  value = static_cast<uint16_t>((z + 1.0f) * 32767.5f + 0.5f);
+  if constexpr (Default)
+  {
+    if (value >= *depth)
+    {
+      return false;
+    }
+  }
+  else if (!op.compare(depth, value))
+  {
+    return false;
+  }
+  if constexpr (Write)
+  {
+    if (Default || op.write)
+    {
+      *depth = value;
+    }
+  }
+  return true;
+}
+
+/// @brief LESS比較と即時書き込みを行う。
+inline bool TestDepth(uint16_t* depth, float z)
+{
+  uint16_t value = 0;
+  return TestDepth<true>(depth, z, value);
+}
+
+/// @brief 破棄可能なPSでは、色が得られてから深度も更新する。
+template <class R>
+void StorePixel(typename PixelOutput<R>::Pixel& dst, uint16_t* depth,
+                uint16_t depthValue, R&& result)
+{
+  if constexpr (PixelOutput<R>::MayDiscard)
+  {
+    if (result)
+    {
+      if (depth)
+      {
+        *depth = depthValue;
+      }
+      dst = std::move(*result);
+    }
+  }
+  else
+  {
+    dst = std::forward<R>(result);
+  }
+}
+
 // 比較用の従来カーネル（1三角形）と同じ補間・シェーダーを用いるフォールバック。
 /// @brief 整数走査の対象外となる三角形を従来方式で描画する。
-template <auto Main, class In, class U>
+template <auto Main, bool Default = true, class In, class U>
 void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
                           const std::array<float, 3>& invW,
+                          const std::array<float, 3>& ndcZ,
                           const std::array<In, 3>& values, const U& uniform)
 {
   const float Area = Edge(p[0], p[1], p[2]);
@@ -236,16 +293,36 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
   {
     return;
   }
-  for (int y = 0; y < Framebuffer::Height; ++y)
+  using Output = PixelOutput<typename Signature<decltype(Main)>::Out>;
+  using Pixel = typename Output::Pixel;
+  auto* const Pixels = static_cast<Pixel*>(job.target.data);
+  const auto& region = job.region;
+  const bool Write = Default || job.depthOperation.write;
+  for (int y = region.bounds.y0; y < region.bounds.y1; ++y)
   {
-    for (int x = 0; x < Framebuffer::Width; ++x)
+    const auto Row = static_cast<size_t>(y);
+    auto* const DstRow = Pixels + Row * job.target.stride;
+    auto* const DepthRow =
+        job.depth ? job.depth->pixels.data() + Row * job.depth->stride
+                  : nullptr;
+    for (int x = region.bounds.x0; x < region.bounds.x1; ++x)
     {
-      const Vec2 Q{
-          2 * (static_cast<float>(x) + 0.5f) / Framebuffer::Width - 1,
-          1 - 2 * (static_cast<float>(y) + 0.5f) / Framebuffer::Height};
+      const Vec2 Q{2 * (static_cast<float>(x - region.x) + 0.5f) /
+                           static_cast<float>(region.width) -
+                       1,
+                   1 - 2 * (static_cast<float>(y - region.y) + 0.5f) /
+                           static_cast<float>(region.height)};
       Vec4 b{Edge(p[1], p[2], Q) / Area, Edge(p[2], p[0], Q) / Area,
              Edge(p[0], p[1], Q) / Area, 0};
       if (b.x < 0 || b.y < 0 || b.z < 0)
+      {
+        continue;
+      }
+      uint16_t depthValue = 0;
+      if (DepthRow &&
+          !TestDepth<!Output::MayDiscard, Default>(
+              DepthRow + x, b.x * ndcZ[0] + b.y * ndcZ[1] + b.z * ndcZ[2],
+              depthValue, job.depthOperation))
       {
         continue;
       }
@@ -256,8 +333,8 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
         corrected = {b.x * invW[0] / W, b.y * invW[1] / W, b.z * invW[2] / W,
                      0};
       }
-      job.target.pixels[y * Framebuffer::Width + x] =
-          Main(Interpolate(values, b, corrected), uniform);
+      StorePixel(DstRow[x], Write && DepthRow ? DepthRow + x : nullptr,
+                 depthValue, Main(Interpolate(values, b, corrected), uniform));
     }
   }
 }
@@ -394,103 +471,270 @@ T ResolvePerspective(const T& value, float reciprocal)
   return result;
 }
 
-// スパン内は属性自体を増分更新する。Perspectiveの逆数は全属性で共有する。
-/// @brief Scanline2と属性増分補間によるラスタカーネル。
-template <auto Main>
-void RasterKernel(const RasterJob& job)
+/// @brief クリップ座標と元の三角形に対する重み。
+struct DepthClipVertex
+{
+  Vec4 position;
+  Vec3 weights;
+};
+
+/// @brief 同次空間の近面または遠面で凸多角形を切り取る。
+template <bool Near>
+size_t ClipDepthPlane(std::span<const DepthClipVertex> input,
+                      std::span<DepthClipVertex> output)
+{
+  const auto Distance = [](Vec4 p)
+  {
+    return Near ? p.w + p.z : p.w - p.z;
+  };
+  size_t count = 0;
+  for (size_t i = 0; i < input.size(); ++i)
+  {
+    const auto& a = input[i];
+    const auto& b = input[(i + 1) % input.size()];
+    const float Da = Distance(a.position), Db = Distance(b.position);
+    // 面上の頂点はそのまま使い、同じ頂点を二重に追加しない。
+    const bool Keep = Da >= 0;
+    const bool Crosses = (Da < 0 && Db > 0) || (Da > 0 && Db < 0);
+    // 丸めで退化した入力でも作業配列の容量を越えない。
+    if (output.size() - count <
+        static_cast<size_t>(Keep) + static_cast<size_t>(Crosses))
+    {
+      return 0;
+    }
+    if (Keep)
+    {
+      output[count++] = a;
+    }
+    if (Crosses)
+    {
+      const float T = Da / (Da - Db);
+      auto position = a.position + (b.position - a.position) * T;
+      position.z = Near ? -position.w : position.w;
+      output[count++] = {position, a.weights + (b.weights - a.weights) * T};
+    }
+  }
+  return count;
+}
+
+/// @brief 同次深度範囲内の三角形を描画する。
+template <auto Main, bool Default, class In, class U>
+void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
+                    const std::array<In, 3>& values, const U& uniform)
+{
+  std::array<Vec2, 3> p, screen;
+  std::array<float, 3> invW, ndcZ;
+  for (int i = 0; i < 3; ++i)
+  {
+    const auto C = clip[i];
+    if (!(C.w > 0 && C.w <= 3.402823466e38f))
+    {
+      return;
+    }
+    invW[i] = 1.0f / C.w;
+    ndcZ[i] = C.z * invW[i];
+    p[i] = {C.x * invW[i], C.y * invW[i]};
+    screen[i] = {
+        static_cast<float>(job.region.x) +
+            (p[i].x + 1) * (static_cast<float>(job.region.width) * 0.5f),
+        static_cast<float>(job.region.y) +
+            (1 - p[i].y) * (static_cast<float>(job.region.height) * 0.5f)};
+    if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
+          screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
+    {
+      return;
+    }
+  }
+  CoverageSetup coverage;
+  if (!SetupCoverage(screen, job.region.bounds, coverage))
+  {
+    RasterLegacyTriangle<Main, Default>(job, p, invW, ndcZ, values, uniform);
+    return;
+  }
+  if (coverage.box.x0 >= coverage.box.x1 || coverage.box.y0 >= coverage.box.y1)
+  {
+    return;
+  }
+  const float Area = Edge(screen[0], screen[1], screen[2]);
+  if (Area == 0)
+  {
+    return;
+  }
+  const float InvArea = 1.0f / Area;
+  const auto B0 = MakeWeightPlane(screen[1], screen[2], InvArea);
+  const auto B1 = MakeWeightPlane(screen[2], screen[0], InvArea);
+  const auto Planes = MakeAttributePlanes(values, invW, B0, B1);
+  // 1/w の平面も三角形単位で生成する。Perspectiveがない場合は消える。
+  float invWDx = 0, invWDy = 0;
+  if constexpr (HasPerspective<In>())
+  {
+    invWDx = (invW[0] - invW[2]) * B0.dx + (invW[1] - invW[2]) * B1.dx;
+    invWDy = (invW[0] - invW[2]) * B0.dy + (invW[1] - invW[2]) * B1.dy;
+  }
+  const float ZDx = (ndcZ[0] - ndcZ[2]) * B0.dx + (ndcZ[1] - ndcZ[2]) * B1.dx;
+  const float ZDy = (ndcZ[0] - ndcZ[2]) * B0.dy + (ndcZ[1] - ndcZ[2]) * B1.dy;
+  using Output = PixelOutput<typename Signature<decltype(Main)>::Out>;
+  using Pixel = typename Output::Pixel;
+  auto* const Pixels = static_cast<Pixel*>(job.target.data);
+  auto span = [&](int y, int left, int right)
+  {
+    // 毎行、頂点2を原点として初期化し、行をまたぐ累積誤差を避ける。
+    const float Py = static_cast<float>(y) + 0.5f - screen[2].y,
+                Px = static_cast<float>(left) + 0.5f - screen[2].x;
+    auto value = StartAttributes(Planes, Px, Py);
+    const auto Dx = Planes.dx;
+    const auto Row = static_cast<size_t>(y);
+    auto* dst = Pixels + Row * job.target.stride + left;
+    auto* depth =
+        job.depth ? job.depth->pixels.data() + Row * job.depth->stride + left
+                  : nullptr;
+    float z = ndcZ[2] + ZDx * Px + ZDy * Py;
+    auto pass = [&](uint16_t& depthValue)
+    {
+      if (!depth)
+      {
+        return true;
+      }
+      const bool Passed = TestDepth<!Output::MayDiscard, Default>(
+          depth++, z, depthValue, job.depthOperation);
+      z += ZDx;
+      return Passed;
+    };
+    const bool Write = Default || job.depthOperation.write;
+    auto shade = [&](auto input)
+    {
+      auto* const SampleDepth = Write ? depth : nullptr;
+      uint16_t depthValue = 0;
+      if (pass(depthValue))
+      {
+        StorePixel(*dst, SampleDepth, depthValue, Main(input(), uniform));
+      }
+    };
+    if constexpr (HasPerspective<In>())
+    {
+      float denominator = invW[2] + invWDx * Px + invWDy * Py;
+      const float Step = invWDx;
+      for (int x = left; x < right; ++x)
+      {
+        shade(
+            [&]
+            {
+              return ResolvePerspective(value, 1.0f / denominator);
+            });
+        ++dst;
+        AdvanceAttributes(value, Dx);
+        denominator += Step;
+      }
+    }
+    else
+    {
+      for (int x = left; x < right; ++x)
+      {
+        shade(
+            [&]() -> const In&
+            {
+              return value;
+            });
+        ++dst;
+        AdvanceAttributes(value, Dx);
+      }
+    }
+  };
+  WalkScanline2(coverage, span);
+}
+
+/// @brief 近遠面を横切る三角形を切り取り、残った多角形を描画する。
+template <auto Main, bool Default, class In, class U>
+void RasterDepthClipped(const RasterJob& job, const std::array<Vec4, 3>& clip,
+                        const std::array<In, 3>& values, const U& uniform,
+                        bool clipNear, bool clipFar)
+{
+  const DepthClipVertex Triangle[] = {
+      {clip[0], {1, 0, 0}}, {clip[1], {0, 1, 0}}, {clip[2], {0, 0, 1}}};
+  // 1面あたり最大1頂点増えるため、3 → 4 → 5 頂点。
+  std::array<DepthClipVertex, 4> nearPolygon;
+  std::array<DepthClipVertex, 5> farPolygon;
+  std::span<const DepthClipVertex> polygon = Triangle;
+  if (clipNear)
+  {
+    const auto Count = ClipDepthPlane<true>(polygon, nearPolygon);
+    polygon = std::span(nearPolygon).first(Count);
+  }
+  if (clipFar)
+  {
+    const auto Count = ClipDepthPlane<false>(polygon, farPolygon);
+    polygon = std::span(farPolygon).first(Count);
+  }
+  if (polygon.size() < 3)
+  {
+    return;
+  }
+
+  std::array<In, 5> attributes;
+  for (size_t i = 0; i < polygon.size(); ++i)
+  {
+    const auto& v = polygon[i];
+    const float W = v.position.w;
+    if (!(W > 0 && W <= 3.402823466e38f))
+    {
+      return;
+    }
+    // 最後に画面空間の重みに変換する。片方の面だけではw=0を含みうる。
+    const Vec4 Screen{v.weights.x * clip[0].w / W, v.weights.y * clip[1].w / W,
+                      v.weights.z * clip[2].w / W, 0};
+    attributes[i] = Interpolate(values, Screen, {v.weights, 0});
+  }
+  for (size_t i = 1; i + 1 < polygon.size(); ++i)
+  {
+    const std::array<Vec4, 3> P{polygon[0].position, polygon[i].position,
+                                polygon[i + 1].position};
+    const std::array<In, 3> V{attributes[0], attributes[i], attributes[i + 1]};
+    RasterTriangle<Main, Default>(job, P, V, uniform);
+  }
+}
+
+/// @brief 近遠面を処理してから走査線と属性増分補間で描画する。
+template <auto Main, bool Default>
+void RasterDepthKernel(const RasterJob& job)
 {
   using S = Signature<decltype(Main)>;
   using In = typename S::In;
   const auto& uniform = *static_cast<const typename S::Uniform*>(job.uniform);
   for (size_t t = 0; t < job.indices.size(); t += 3)
   {
-    std::array<Vec2, 3> p, screen;
-    std::array<float, 3> invW;
+    std::array<Vec4, 3> clip;
     std::array<In, 3> values;
-    bool valid = true;
+    unsigned nearInside = 0, farInside = 0;
     for (int i = 0; i < 3; ++i)
     {
       const auto V = job.indices[t + i];
-      const auto Clip = Load<Vec4>(job.position, V);
-      // 実験版では正の有限wのみ対応。近面クリッピングは未実装。
-      if (!(Clip.w > 0 && Clip.w <= 3.402823466e38f))
-      {
-        valid = false;
-        break;
-      }
-      invW[i] = 1.0f / Clip.w;
-      p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
-      screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
-                   (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
-      // 非有限座標は描画しない。
-      if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
-            screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
-      {
-        valid = false;
-        break;
-      }
+      clip[i] = Load<Vec4>(job.position, V);
+      nearInside += clip[i].z >= -clip[i].w;
+      farInside += clip[i].z <= clip[i].w;
       values[i] = Gather<In>(job.varying, V);
     }
-    if (!valid)
+    if (nearInside == 3 && farInside == 3)
     {
-      continue;
+      RasterTriangle<Main, Default>(job, clip, values, uniform);
     }
-    CoverageSetup coverage;
-    if (!SetupCoverage(screen, coverage))
+    else if (nearInside && farInside)
     {
-      RasterLegacyTriangle<Main>(job, p, invW, values, uniform);
-      continue;
+      RasterDepthClipped<Main, Default>(job, clip, values, uniform,
+                                        nearInside != 3, farInside != 3);
     }
-    if (coverage.box.x0 >= coverage.box.x1 ||
-        coverage.box.y0 >= coverage.box.y1)
-    {
-      continue;
-    }
-    const float Area = Edge(screen[0], screen[1], screen[2]);
-    if (Area == 0)
-    {
-      continue;
-    }
-    const float InvArea = 1.0f / Area;
-    const auto B0 = MakeWeightPlane(screen[1], screen[2], InvArea);
-    const auto B1 = MakeWeightPlane(screen[2], screen[0], InvArea);
-    const auto Planes = MakeAttributePlanes(values, invW, B0, B1);
-    // 1/w の平面も三角形単位で生成する。Perspectiveがない場合は消える。
-    float invWDx = 0, invWDy = 0;
-    if constexpr (HasPerspective<In>())
-    {
-      invWDx = (invW[0] - invW[2]) * B0.dx + (invW[1] - invW[2]) * B1.dx;
-      invWDy = (invW[0] - invW[2]) * B0.dy + (invW[1] - invW[2]) * B1.dy;
-    }
-    auto span = [&](int y, int left, int right)
-    {
-      // 毎行、頂点2を原点として初期化し、行をまたぐ累積誤差を避ける。
-      const float Py = static_cast<float>(y) + 0.5f - screen[2].y,
-                  Px = static_cast<float>(left) + 0.5f - screen[2].x;
-      auto value = StartAttributes(Planes, Px, Py);
-      const auto Dx = Planes.dx;
-      auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
-      if constexpr (HasPerspective<In>())
-      {
-        float denominator = invW[2] + invWDx * Px + invWDy * Py;
-        const float Step = invWDx;
-        for (int x = left; x < right; ++x)
-        {
-          const float Reciprocal = 1.0f / denominator;
-          *dst++ = Main(ResolvePerspective(value, Reciprocal), uniform);
-          AdvanceAttributes(value, Dx);
-          denominator += Step;
-        }
-      }
-      else
-      {
-        for (int x = left; x < right; ++x)
-        {
-          *dst++ = Main(value, uniform);
-          AdvanceAttributes(value, Dx);
-        }
-      }
-    };
-    WalkScanline2(coverage, span);
+  }
+}
+
+/// @brief 非既定の深度モードの選択を画素ループの外で行う。
+template <auto Main>
+void RasterKernel(const RasterJob& job)
+{
+  if (job.depthOperation.compare)
+  {
+    RasterDepthKernel<Main, false>(job);
+  }
+  else
+  {
+    RasterDepthKernel<Main, true>(job);
   }
 }

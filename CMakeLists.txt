@@ -1,13 +1,29 @@
 cmake_minimum_required(VERSION 3.25)
-project(uSoralis2 LANGUAGES CXX)
+option(USORALIS_PICO "Build RP2350 firmware" OFF)
+if(USORALIS_PICO)
+    set(PICO_BOARD pico2 CACHE STRING "Pico board")
+    set(PICO_CXX_ENABLE_EXCEPTIONS 1)
+    set(PICO_CXX_ENABLE_RTTI 1)
+    include(cmake/pico_sdk_import.cmake)
+    project(uSoralis2 LANGUAGES C CXX ASM)
+    pico_sdk_init()
+else()
+    project(uSoralis2 LANGUAGES CXX)
+endif()
 
 option(USORALIS_STATIC_ANALYSIS "Configure Clang-only static analysis (not runnable)" OFF)
+if(USORALIS_PICO AND USORALIS_STATIC_ANALYSIS)
+    message(FATAL_ERROR "Static analysis is a Host-only configuration")
+endif()
 if(USORALIS_STATIC_ANALYSIS)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "Static analysis requires Clang")
     endif()
     set(CMAKE_CXX_STANDARD 23)
 else()
+    if(CMAKE_VERSION VERSION_LESS 3.30)
+        message(FATAL_ERROR "CMake 3.30 or later is required for cxx_std_26")
+    endif()
     set(CMAKE_CXX_STANDARD 26)
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,11 +39,13 @@ if(NOT USORALIS_STATIC_ANALYSIS AND (NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
     message(FATAL_ERROR "GCC 16 or later is required for C++26 reflection")
 endif()
 
-add_library(usoralis STATIC src/Renderer.cpp)
-target_include_directories(usoralis PUBLIC
+add_library(usoralis-pixel-formats INTERFACE)
+target_include_directories(usoralis-pixel-formats INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(usoralis PUBLIC glm::glm-header-only)
+
+add_library(usoralis STATIC src/Renderer.cpp)
+target_link_libraries(usoralis PUBLIC usoralis-pixel-formats glm::glm-header-only)
 if(USORALIS_STATIC_ANALYSIS)
     target_compile_features(usoralis PUBLIC cxx_std_23)
     target_compile_definitions(usoralis PUBLIC USORALIS_STATIC_ANALYSIS)
@@ -40,6 +58,8 @@ file(GLOB_RECURSE USORALIS_FORMAT_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/*.inl"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/backend/*.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/backend/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.inl"
     "${CMAKE_CURRENT_SOURCE_DIR}/example/*.hpp"
@@ -70,23 +90,29 @@ if(USORALIS_STATIC_ANALYSIS)
             ${CMAKE_CURRENT_SOURCE_DIR}/example/bmp/main.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/example/bmp/Bunny.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/AttributeCheck.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/DiscardCheck.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/RasterBench.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/BufferCheck.cpp
         VERBATIM
     )
 endif()
 
-include(CTest)
-add_subdirectory(example/bmp)
-
-if(BUILD_TESTING)
-    add_subdirectory(tests)
+if(USORALIS_PICO)
+    add_subdirectory(backend/pico)
+    add_subdirectory(example/pico)
+else()
+    include(CTest)
+    add_subdirectory(example/bmp)
+    if(BUILD_TESTING)
+        add_subdirectory(tests)
+    endif()
 endif()
 
 # 静的解析用のダミー実装は実行用ターゲットとしてビルドしない。
 if(USORALIS_STATIC_ANALYSIS)
     set_target_properties(usoralis usoralis-bmp usoralis-bunny PROPERTIES EXCLUDE_FROM_ALL TRUE)
     if(BUILD_TESTING)
-        set_target_properties(usoralis-raster-bench usoralis-attribute-check
+        set_target_properties(usoralis-raster-bench usoralis-attribute-check usoralis-buffer-check usoralis-discard-check
             PROPERTIES EXCLUDE_FROM_ALL TRUE)
     endif()
 endif()

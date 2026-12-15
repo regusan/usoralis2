@@ -1,0 +1,12 @@
+# SDKは環境変数またはローカルのチェックアウトから読み込む。
+if(NOT PICO_SDK_PATH AND DEFINED ENV{PICO_SDK_PATH})
+    set(PICO_SDK_PATH "$ENV{PICO_SDK_PATH}")
+endif()
+if(NOT PICO_SDK_PATH)
+    set(PICO_SDK_PATH "${CMAKE_CURRENT_LIST_DIR}/../third_party/pico-sdk")
+endif()
+get_filename_component(PICO_SDK_PATH "${PICO_SDK_PATH}" ABSOLUTE)
+if(NOT EXISTS "${PICO_SDK_PATH}/external/pico_sdk_import.cmake")
+    message(FATAL_ERROR "Set PICO_SDK_PATH to a Pico SDK checkout")
+endif()
+include("${PICO_SDK_PATH}/external/pico_sdk_import.cmake")

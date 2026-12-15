@@ -1,5 +1,5 @@
 // 元のサンプルと同じシェーダーを使用する。
-#include "../example/bmp/Scene.hpp"
+#include "../example/common/Scene.hpp"
 
 #include <chrono>
 #include <cstdlib>
@@ -17,6 +17,8 @@ namespace usoralis::detail
 using namespace usoralis;
 using namespace usoralis::example;
 using namespace usoralis::detail;
+
+constexpr int Width = 320, Height = 240;
 /// @brief Flat補間だけを使用する入力。
 struct FlatIn
 {
@@ -28,7 +30,7 @@ Color FlatMain(const FlatIn& in, const PixelUniform&)
   return {uint8_t(in.id), 0, 0};
 }
 using Tri = std::array<Vec2, 3>;
-using Mask = std::array<uint8_t, Framebuffer::Width * Framebuffer::Height>;
+using Mask = std::array<uint8_t, Width * Height>;
 /// @brief 整数走査のカバレッジを参照実装と比較する。
 void CheckCoverage()
 {
@@ -47,7 +49,7 @@ void CheckCoverage()
   auto test = [&](Tri p)
   {
     CoverageSetup s;
-    if (!SetupCoverage(p, s))
+    if (!SetupCoverage(p, {0, Width, 0, Height}, s))
     {
       std::abort();
     }
@@ -116,7 +118,7 @@ void CheckCoverage()
         Tri{Vec2{10.5f, 10.5f}, Vec2{30.5f, 30.5f}, Vec2{10.5f, 30.5f}}})
   {
     CoverageSetup s;
-    SetupCoverage(p, s);
+    SetupCoverage(p, {0, Width, 0, Height}, s);
     WalkScanline2(s,
                   [&](int y, int l, int r)
                   {
@@ -230,23 +232,25 @@ void Bench(const Scene& scene, const char* name,
       &RasterKernel<F>,
   };
   PixelUniform u{1};
-  Framebuffer target{};
-  RasterJob job{pos, varying, indices, &u, target};
+  std::array<Color, Width * Height> targetPixels{};
+  const BufferView Target{targetPixels, Width, Height, Width};
+  const auto RasterTarget = EraseTarget(Target);
+  constexpr auto Region = FullRegion(Width, Height);
+  RasterJob job{pos, varying, indices, &u, RasterTarget, Region};
   auto verify = [&](const char* phase, auto run)
   {
-    std::array<Framebuffer, 3> outputs;
+    std::array<decltype(targetPixels), 3> outputs;
     for (int k = 0; k < 3; ++k)
     {
-      target.pixels.fill({0, 0, 0});
+      targetPixels.fill({0, 0, 0});
       run(k);
-      outputs[k] = target;
+      outputs[k] = targetPixels;
     }
     size_t pixels = 0, oldPixels = 0, oldMask = 0, oldRgb = 0, newRgb = 0,
            newMask = 0;
-    for (size_t i = 0; i < target.pixels.size(); ++i)
+    for (size_t i = 0; i < Target.pixels.size(); ++i)
     {
-      auto a = outputs[0].pixels[i], b = outputs[1].pixels[i],
-           c = outputs[2].pixels[i];
+      auto a = outputs[0][i], b = outputs[1][i], c = outputs[2][i];
       pixels += Drawn(c);
       oldPixels += Drawn(a);
       oldMask += Drawn(a) != Drawn(c);
@@ -267,19 +271,29 @@ void Bench(const Scene& scene, const char* name,
   auto raster = [&](int k)
   {
     Kernels[k](job);
-    asm volatile("" : : "g"(&target) : "memory");
+    asm volatile("" : : "g"(&Target) : "memory");
   };
   auto n = verify("raster", raster);
   Measure(scene, name, "raster", n, raster);
   // Draw全体は元のVertexMainを使い、3方式とも同一のMesh/Uniform/VSを使用。
   const VertexUniform Vu{0, 2};
   constexpr auto Pixel = MakePixelShader<F>();
+  RenderStorage<8192, 16> storage;
+  auto context = storage.Context();
   auto draw = [&](int k)
   {
     auto ps = Pixel(u);
     ps.shader.execute = Kernels[k];
-    Draw(mesh, Vertex(Vu), ps, target);
-    asm volatile("" : : "g"(&target) : "memory");
+    Pipeline pipeline;
+    MeshBinding binding;
+    const auto Vs = Vertex(Vu);
+    if (PreparePipeline(pipeline, Vs, ps) != DrawResult::Success ||
+        BindMesh(binding, pipeline, mesh) != DrawResult::Success ||
+        Draw(context, pipeline, binding, Vs, ps, Target) != DrawResult::Success)
+    {
+      std::abort();
+    }
+    asm volatile("" : : "g"(&Target) : "memory");
   };
   n = verify("draw", draw);
   Measure(scene, name, "draw", n, draw);
