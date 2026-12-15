@@ -2,6 +2,7 @@
 
 #include <hardware/structs/xip.h>
 #include <pico/stdlib.h>
+#include <usoralis/Renderer.hpp>
 #include <usoralis/pico/Display.hpp>
 
 #include <algorithm>
@@ -12,6 +13,9 @@
 
 namespace usoralis::example::bench
 {
+
+static_assert(FramebufferView::Width == pico::Display::Width &&
+              FramebufferView::Height == pico::Display::Height);
 
 struct Result
 {

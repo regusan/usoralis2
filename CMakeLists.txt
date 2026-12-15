@@ -39,11 +39,13 @@ if(NOT USORALIS_STATIC_ANALYSIS AND (NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
     message(FATAL_ERROR "GCC 16 or later is required for C++26 reflection")
 endif()
 
-add_library(usoralis STATIC src/Renderer.cpp)
-target_include_directories(usoralis PUBLIC
+add_library(usoralis-pixel-formats INTERFACE)
+target_include_directories(usoralis-pixel-formats INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(usoralis PUBLIC glm::glm-header-only)
+
+add_library(usoralis STATIC src/Renderer.cpp)
+target_link_libraries(usoralis PUBLIC usoralis-pixel-formats glm::glm-header-only)
 if(USORALIS_PICO)
     target_compile_definitions(usoralis PUBLIC USORALIS_FRAMEBUFFER_WIDTH=240 USORALIS_FRAMEBUFFER_RGB565)
 endif()

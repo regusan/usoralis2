@@ -124,10 +124,8 @@ void Display::BeginFrame()
         static_cast<uint8_t>(first >> 8), static_cast<uint8_t>(first),
         static_cast<uint8_t>(last >> 8), static_cast<uint8_t>(last)};
   };
-  Command(0x2a,
-          window(config.xOffset, config.xOffset + FramebufferView::Width - 1));
-  Command(0x2b,
-          window(config.yOffset, config.yOffset + FramebufferView::Height - 1));
+  Command(0x2a, window(config.xOffset, config.xOffset + Width - 1));
+  Command(0x2b, window(config.yOffset, config.yOffset + Height - 1));
   Command(0x2c);
   gpio_put(config.dc, true);
   busy_wait_us_32(1);
@@ -135,8 +133,7 @@ void Display::BeginFrame()
   busy_wait_us_32(1);
 }
 
-void Display::Submit(
-    std::span<const Rgb565, FramebufferView::PixelCount> pixels)
+void Display::Submit(std::span<const Rgb565, PixelCount> pixels)
 {
   Wait();
   BeginFrame();
@@ -181,15 +178,13 @@ void Display::Wait()
   pending = false;
 }
 
-void Display::Present(
-    std::span<const Rgb565, FramebufferView::PixelCount> pixels)
+void Display::Present(std::span<const Rgb565, PixelCount> pixels)
 {
   Submit(pixels);
   Wait();
 }
 
-void Display::PresentSpi(
-    std::span<const Rgb565, FramebufferView::PixelCount> pixels, bool dma)
+void Display::PresentSpi(std::span<const Rgb565, PixelCount> pixels, bool dma)
 {
   Wait();
   BeginFrame();

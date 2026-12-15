@@ -1,7 +1,7 @@
 function(add_pico_demo name)
     add_executable(${name} main.cpp CpuMemory.cpp DisplayBench.cpp GraphicsBench.cpp)
     target_compile_definitions(${name} PRIVATE PICO_STACK_SIZE=0x1000)
-    target_link_libraries(${name} PRIVATE usoralis-pico hardware_clocks hardware_vreg hardware_watchdog)
+    target_link_libraries(${name} PRIVATE usoralis usoralis-pico hardware_clocks hardware_vreg hardware_watchdog)
     target_include_directories(${name} PRIVATE ../common ../assets)
     pico_enable_stdio_usb(${name} 1)
     pico_enable_stdio_uart(${name} 0)
