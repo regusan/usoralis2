@@ -233,8 +233,8 @@ void Bench(const Scene& scene, const char* name,
   PixelUniform u{1};
   std::array<FramebufferView::Pixel, FramebufferView::PixelCount>
       targetPixels{};
-  const FramebufferView target{targetPixels};
-  RasterJob job{pos, varying, indices, &u, target};
+  const FramebufferView Target{targetPixels};
+  RasterJob job{pos, varying, indices, &u, Target};
   auto verify = [&](const char* phase, auto run)
   {
     std::array<decltype(targetPixels), 3> outputs;
@@ -246,7 +246,7 @@ void Bench(const Scene& scene, const char* name,
     }
     size_t pixels = 0, oldPixels = 0, oldMask = 0, oldRgb = 0, newRgb = 0,
            newMask = 0;
-    for (size_t i = 0; i < target.pixels.size(); ++i)
+    for (size_t i = 0; i < Target.pixels.size(); ++i)
     {
       auto a = outputs[0][i], b = outputs[1][i], c = outputs[2][i];
       pixels += Drawn(c);
@@ -269,7 +269,7 @@ void Bench(const Scene& scene, const char* name,
   auto raster = [&](int k)
   {
     Kernels[k](job);
-    asm volatile("" : : "g"(&target) : "memory");
+    asm volatile("" : : "g"(&Target) : "memory");
   };
   auto n = verify("raster", raster);
   Measure(scene, name, "raster", n, raster);
@@ -284,14 +284,14 @@ void Bench(const Scene& scene, const char* name,
     ps.shader.execute = Kernels[k];
     Pipeline pipeline;
     MeshBinding binding;
-    const auto vs = Vertex(Vu);
-    if (PreparePipeline(pipeline, vs, ps) != DrawResult::Success ||
+    const auto Vs = Vertex(Vu);
+    if (PreparePipeline(pipeline, Vs, ps) != DrawResult::Success ||
         BindMesh(binding, pipeline, mesh) != DrawResult::Success ||
-        Draw(context, pipeline, binding, vs, ps, target) != DrawResult::Success)
+        Draw(context, pipeline, binding, Vs, ps, Target) != DrawResult::Success)
     {
       std::abort();
     }
-    asm volatile("" : : "g"(&target) : "memory");
+    asm volatile("" : : "g"(&Target) : "memory");
   };
   n = verify("draw", draw);
   Measure(scene, name, "draw", n, draw);

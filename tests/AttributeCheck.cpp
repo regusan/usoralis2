@@ -63,7 +63,7 @@ void CheckVertexCache()
   RenderContext context{workspace};
   std::array<FramebufferView::Pixel, FramebufferView::PixelCount> aPixels{},
       bPixels{};
-  const FramebufferView a{aPixels}, b{bPixels};
+  const FramebufferView TargetA{aPixels}, TargetB{bPixels};
   Pipeline pipeline;
   MeshBinding aBinding, bBinding;
   if (PreparePipeline(pipeline, Vertex(Vu), PixelUv(Pu)) !=
@@ -71,19 +71,19 @@ void CheckVertexCache()
       BindMesh(aBinding, pipeline, A) != DrawResult::Success ||
       BindMesh(bBinding, pipeline, B) != DrawResult::Success ||
       pipeline.RequiredBytes() != 67 * (sizeof(Vec4) + sizeof(Uv)) ||
-      Draw(context, pipeline, aBinding, Vertex(Vu), PixelUv(Pu), a) !=
+      Draw(context, pipeline, aBinding, Vertex(Vu), PixelUv(Pu), TargetA) !=
           DrawResult::Success ||
       context.cacheStats.misses != 6 || context.cacheStats.hits != 0 ||
-      Draw(context, pipeline, bBinding, Vertex(Vu), PixelUv(Pu), b) !=
+      Draw(context, pipeline, bBinding, Vertex(Vu), PixelUv(Pu), TargetB) !=
           DrawResult::Success ||
       context.cacheStats.misses != 3 || context.cacheStats.hits != 3)
   {
     std::abort();
   }
   size_t covered = 0;
-  for (size_t i = 0; i < a.pixels.size(); ++i)
+  for (size_t i = 0; i < TargetA.pixels.size(); ++i)
   {
-    const auto L = a.pixels[i], R = b.pixels[i];
+    const auto L = TargetA.pixels[i], R = TargetB.pixels[i];
     if (L.r != R.r || L.g != R.g || L.b != R.b)
     {
       std::abort();
@@ -94,7 +94,7 @@ void CheckVertexCache()
   {
     std::abort();
   }
-  if (Draw(context, pipeline, aBinding, Vertex(Vu), PixelLit(Pu), a) !=
+  if (Draw(context, pipeline, aBinding, Vertex(Vu), PixelLit(Pu), TargetA) !=
       DrawResult::InvalidAttribute)
   {
     std::abort();
@@ -102,7 +102,7 @@ void CheckVertexCache()
   const uint16_t Invalid[] = {0, 1, 129};
   const Mesh Bad{Streams, Invalid, 129};
   if (BindMesh(aBinding, pipeline, Bad) != DrawResult::InvalidMesh ||
-      Draw(context, pipeline, aBinding, Vertex(Vu), PixelUv(Pu), a) !=
+      Draw(context, pipeline, aBinding, Vertex(Vu), PixelUv(Pu), TargetA) !=
           DrawResult::InvalidAttribute)
   {
     std::abort();
@@ -111,14 +111,14 @@ void CheckVertexCache()
   aPixels.fill({17, 23, 41});
   std::array<uint16_t, FramebufferView::PixelCount> depthValues;
   depthValues.fill(0x1234);
-  const DepthBufferView depth{depthValues};
-  const auto unchanged = [](Color p)
+  const DepthBufferView Depth{depthValues};
+  const auto Unchanged = [](Color p)
   {
     return p.r == 17 && p.g == 23 && p.b == 41;
   };
-  if (Draw(small, pipeline, bBinding, Vertex(Vu), PixelUv(Pu), a, &depth) !=
-          DrawResult::InsufficientWorkspace ||
-      !std::ranges::all_of(aPixels, unchanged) ||
+  if (Draw(small, pipeline, bBinding, Vertex(Vu), PixelUv(Pu), TargetA,
+           &Depth) != DrawResult::InsufficientWorkspace ||
+      !std::ranges::all_of(aPixels, Unchanged) ||
       !std::ranges::all_of(depthValues,
                            [](uint16_t value)
                            {
@@ -191,15 +191,15 @@ void CheckDepthDraw()
   RenderContext context{workspace};
   std::array<FramebufferView::Pixel, FramebufferView::PixelCount> aPixels{},
       bPixels{};
-  const FramebufferView a{aPixels}, b{bPixels};
+  const FramebufferView TargetA{aPixels}, TargetB{bPixels};
   std::array<uint16_t, FramebufferView::PixelCount> depthValues;
-  const DepthBufferView depth{depthValues};
+  const DepthBufferView Depth{depthValues};
   depthValues.fill(0xffffu);
-  if (Draw(context, otherPipeline, nearBinding, Vertex(Vu), PixelUv(Pu), a,
-           &depth) != DrawResult::InvalidAttribute ||
-      Draw(context, pipeline, nearBinding, Vs(Nu), Ps(Nu), a, &depth) !=
+  if (Draw(context, otherPipeline, nearBinding, Vertex(Vu), PixelUv(Pu),
+           TargetA, &Depth) != DrawResult::InvalidAttribute ||
+      Draw(context, pipeline, nearBinding, Vs(Nu), Ps(Nu), TargetA, &Depth) !=
           DrawResult::Success ||
-      Draw(context, pipeline, farBinding, Vs(Fu), Ps(Fu), a, &depth) !=
+      Draw(context, pipeline, farBinding, Vs(Fu), Ps(Fu), TargetA, &Depth) !=
           DrawResult::Success ||
       nearCount == 0 || farCount != 0)
   {
@@ -209,17 +209,17 @@ void CheckDepthDraw()
   const auto NearDepth = depthValues;
   depthValues.fill(0xffffu);
   nearCount = 0;
-  if (Draw(context, pipeline, farBinding, Vs(Fu), Ps(Fu), b, &depth) !=
+  if (Draw(context, pipeline, farBinding, Vs(Fu), Ps(Fu), TargetB, &Depth) !=
           DrawResult::Success ||
-      Draw(context, pipeline, nearBinding, Vs(Nu), Ps(Nu), b, &depth) !=
+      Draw(context, pipeline, nearBinding, Vs(Nu), Ps(Nu), TargetB, &Depth) !=
           DrawResult::Success ||
       nearCount != Covered || farCount != Covered || depthValues != NearDepth)
   {
     std::abort();
   }
-  for (size_t i = 0; i < a.pixels.size(); ++i)
+  for (size_t i = 0; i < TargetA.pixels.size(); ++i)
   {
-    const auto A = a.pixels[i], B = b.pixels[i];
+    const auto A = TargetA.pixels[i], B = TargetB.pixels[i];
     if (A.r != B.r || A.g != B.g || A.b != B.b)
     {
       std::abort();
@@ -253,12 +253,12 @@ void CheckNearClip()
                             SoA("extra", RefExtra), SoA("id", RefId)};
 
   std::array<FramebufferView::Pixel, FramebufferView::PixelCount> pixels{};
-  const FramebufferView fb{pixels};
+  const FramebufferView Target{pixels};
   std::vector<MixedIn> a, b;
   const CaptureUniform Au{&a}, Bu{&b};
-  const RasterJob Job{SoA("clipPosition", Clip), Vary, Indices, &Au, fb};
+  const RasterJob Job{SoA("clipPosition", Clip), Vary, Indices, &Au, Target};
   const RasterJob Ref{SoA("clipPosition", RefClip), RefVary, RefIndices, &Bu,
-                      fb};
+                      Target};
   RasterKernel<CaptureMain>(Job);
   RasterKernel<CaptureMain>(Ref);
   if (a.empty() || a.size() != b.size())
@@ -299,7 +299,7 @@ int main()
   size_t total = 0, triangles = 0;
   double maxError[4]{};
   std::array<FramebufferView::Pixel, FramebufferView::PixelCount> pixels{};
-  const FramebufferView fb{pixels};
+  const FramebufferView Target{pixels};
   std::vector<MixedIn> samples;
   const CaptureUniform Uniform{&samples};
   const uint16_t Indices[] = {0, 1, 2};
@@ -337,7 +337,8 @@ int main()
     }
     const Stream Vary[] = {SoA("uv", uv), SoA("light", light),
                            SoA("extra", extra), SoA("id", id)};
-    const RasterJob Job{SoA("clipPosition", clip), Vary, Indices, &Uniform, fb};
+    const RasterJob Job{SoA("clipPosition", clip), Vary, Indices, &Uniform,
+                        Target};
     samples.clear();
     RasterKernel<CaptureMain>(Job);
     size_t k = 0;

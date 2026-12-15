@@ -14,8 +14,8 @@ bool RenderBunny(float angle, const char* path)
 {
   std::array<FramebufferView::Pixel, FramebufferView::PixelCount> targetPixels;
   std::array<uint16_t, FramebufferView::PixelCount> depthValues;
-  const FramebufferView target{targetPixels};
-  const DepthBufferView depth{depthValues};
+  const FramebufferView Target{targetPixels};
+  const DepthBufferView Depth{depthValues};
   depthValues.fill(0xffffu);
   targetPixels.fill({24, 32, 44});
   static RenderStorage<8192, 16> storage;
@@ -36,7 +36,7 @@ bool RenderBunny(float angle, const char* path)
         }
         if (result == DrawResult::Success)
         {
-          result = Draw(context, pipeline, binding, vs, ps, target, &depth);
+          result = Draw(context, pipeline, binding, vs, ps, Target, &Depth);
         }
         elapsed = std::chrono::steady_clock::now() - Start;
       });
@@ -46,9 +46,9 @@ bool RenderBunny(float angle, const char* path)
     return false;
   }
   std::vector<Rgb8> pixels;
-  pixels.reserve(target.pixels.size());
+  pixels.reserve(Target.pixels.size());
   size_t covered = 0;
-  for (const auto& color : target.pixels)
+  for (const auto& color : Target.pixels)
   {
     if (color.r != 24 || color.g != 32 || color.b != 44)
     {

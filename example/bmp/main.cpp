@@ -37,13 +37,13 @@ int main()
     auto pixel = i == 0 ? PixelUv(PsUniform) : PixelLit(PsUniform);
     std::array<FramebufferView::Pixel, FramebufferView::PixelCount>
         targetPixels{};
-    const FramebufferView target{targetPixels};
+    const FramebufferView Target{targetPixels};
     Pipeline pipeline;
     MeshBinding binding;
-    const auto vs = Vertex(VsUniform);
-    if (PreparePipeline(pipeline, vs, pixel) != DrawResult::Success ||
+    const auto Vs = Vertex(VsUniform);
+    if (PreparePipeline(pipeline, Vs, pixel) != DrawResult::Success ||
         BindMesh(binding, pipeline, mesh) != DrawResult::Success ||
-        Draw(context, pipeline, binding, vs, pixel, target) !=
+        Draw(context, pipeline, binding, Vs, pixel, Target) !=
             DrawResult::Success)
     {
       std::cerr << "Draw failed\n";
@@ -53,8 +53,8 @@ int main()
               << (i == 0 ? "Uv" : "Lit") << '\n';
     // レンダラーのRGB888をBMPライターの形式に変換する。
     std::vector<Rgb8> pixels;
-    pixels.reserve(target.pixels.size());
-    for (const auto& color : target.pixels)
+    pixels.reserve(Target.pixels.size());
+    for (const auto& color : Target.pixels)
     {
       pixels.push_back({color.r, color.g, color.b});
     }
