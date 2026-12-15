@@ -40,6 +40,8 @@ const auto result = Draw(context, pipeline, binding, vs, ps, colorView, &depthVi
 
 カラーターゲットの要素型はPSの戻り値型と同一。depthはD16でカラーと同じ幅・高さとし、行strideは個別に指定できる。strideは要素数。ビューとその行間の余白はアプリ所有で、描画はビューの範囲だけを書き込む。
 
+省略時はビュー全体へ描画する。最後の引数に `Viewport{x, y, width, height}` を渡すと、ビュー内の指定位置へ投影する。ビューと重ならない領域には書かない。
+
 頂点・Indexの実体はMeshBindingを利用する間保持する。構成を変更したら再バインドする。UniformはDrawごとに差し替え可能。同じ作業領域は逐次Drawで共有でき、並列Drawには別々の領域が必要。作業領域不足は`DrawResult::InsufficientWorkspace`を返す。
 
 ビルド方法は[BUILD.md](BUILD.md)を参照。

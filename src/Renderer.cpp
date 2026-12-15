@@ -1,5 +1,6 @@
 #include <usoralis/Renderer.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <limits>
 
@@ -52,6 +53,25 @@ bool FitsTarget(size_t size, int width, int height, size_t stride)
     return false;
   }
   return static_cast<size_t>(height - 1) <= (size - Width) / stride;
+}
+/// @brief オーバーフローさせずビューポートとビューの交差を求める。
+detail::RasterRegion MakeRegion(const detail::RenderTarget& target,
+                                const Viewport& viewport)
+{
+  const auto Clamp = [](int64_t value, int limit)
+  {
+    return static_cast<int>(std::clamp<int64_t>(value, 0, limit));
+  };
+  return {
+      viewport.x,
+      viewport.y,
+      viewport.width,
+      viewport.height,
+      {Clamp(viewport.x, target.width),
+       Clamp(static_cast<int64_t>(viewport.x) + viewport.width, target.width),
+       Clamp(viewport.y, target.height),
+       Clamp(static_cast<int64_t>(viewport.y) + viewport.height,
+             target.height)}};
 }
 }  // namespace
 
@@ -173,7 +193,8 @@ DrawResult BindMesh(MeshBinding& binding, const Pipeline& pipeline,
 DrawResult detail::DrawAccess::Execute(
     RenderContext& context, const Pipeline& pipeline,
     const MeshBinding& binding, BoundVertexShader vs, BoundShader<PixelDesc> ps,
-    const RenderTarget& target, const DepthBufferView* depth)
+    const RenderTarget& target, const DepthBufferView* depth,
+    const std::optional<Viewport>& viewport)
 {
   context.cacheStats = {};
   if (!FitsTarget(target.size, target.width, target.height, target.stride) ||
@@ -183,6 +204,10 @@ DrawResult detail::DrawAccess::Execute(
                     depth->stride))))
   {
     return DrawResult::InvalidTarget;
+  }
+  if (viewport && (viewport->width <= 0 || viewport->height <= 0))
+  {
+    return DrawResult::InvalidViewport;
   }
   // 同じシェーダーのUniformのみ差し替え可能。
   if (!pipeline.ready_ || !binding.ready_ ||
@@ -196,6 +221,14 @@ DrawResult detail::DrawAccess::Execute(
   if (pipeline.requiredBytes_ > context.workspace.size())
   {
     return DrawResult::InsufficientWorkspace;
+  }
+  const auto Region = viewport
+                          ? MakeRegion(target, *viewport)
+                          : detail::FullRegion(target.width, target.height);
+  if (Region.bounds.x0 >= Region.bounds.x1 ||
+      Region.bounds.y0 >= Region.bounds.y1)
+  {
+    return DrawResult::Success;
   }
   std::array<Stream, MaxAttributes> varying{};
   std::array<std::byte*, MaxAttributes> write{};
@@ -232,7 +265,8 @@ DrawResult detail::DrawAccess::Execute(
   const detail::RasterJob Raster{
       Clip,         std::span(varying).first(pipeline.pixel_.input.size()),
       LocalIndices, ps.uniform,
-      target,       depth};
+      target,       Region,
+      depth};
   for (size_t t = 0; t < binding.indices_.size(); t += TriangleSize)
   {
     for (size_t v = 0; v < TriangleSize; ++v)

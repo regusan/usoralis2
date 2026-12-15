@@ -49,7 +49,7 @@ void CheckCoverage()
   auto test = [&](Tri p)
   {
     CoverageSetup s;
-    if (!SetupCoverage(p, Width, Height, s))
+    if (!SetupCoverage(p, {0, Width, 0, Height}, s))
     {
       std::abort();
     }
@@ -118,7 +118,7 @@ void CheckCoverage()
         Tri{Vec2{10.5f, 10.5f}, Vec2{30.5f, 30.5f}, Vec2{10.5f, 30.5f}}})
   {
     CoverageSetup s;
-    SetupCoverage(p, Width, Height, s);
+    SetupCoverage(p, {0, Width, 0, Height}, s);
     WalkScanline2(s,
                   [&](int y, int l, int r)
                   {
@@ -235,7 +235,8 @@ void Bench(const Scene& scene, const char* name,
   std::array<Color, Width * Height> targetPixels{};
   const BufferView Target{targetPixels, Width, Height, Width};
   const auto RasterTarget = EraseTarget(Target);
-  RasterJob job{pos, varying, indices, &u, RasterTarget};
+  constexpr auto Region = FullRegion(Width, Height);
+  RasterJob job{pos, varying, indices, &u, RasterTarget, Region};
   auto verify = [&](const char* phase, auto run)
   {
     std::array<decltype(targetPixels), 3> outputs;

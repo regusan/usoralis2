@@ -10,11 +10,6 @@ struct RasterEdge
 {
   int32_t a, b, c;
 };  // E(x,y) = a*x+b*y+c（ピクセル中心、バイアス込み）
-/// @brief 描画範囲の半開区間。
-struct RasterBounds
-{
-  int x0, x1, y0, y1;
-};
 /// @brief 整数カバレッジ走査の初期化情報。
 struct CoverageSetup
 {
@@ -53,8 +48,8 @@ inline int32_t FixedEdge(FixedPoint a, FixedPoint b, FixedPoint p)
 /// @param screen 画面空間の三角形頂点。
 /// @param s 初期化先。
 /// @return 整数走査で扱える場合はtrue。
-inline bool SetupCoverage(const std::array<Vec2, 3>& screen, int width,
-                          int height, CoverageSetup& s)
+inline bool SetupCoverage(const std::array<Vec2, 3>& screen,
+                          RasterBounds bounds, CoverageSetup& s)
 {
   std::array<FixedPoint, 3> p;
   for (int i = 0; i < 3; ++i)
@@ -89,10 +84,10 @@ inline bool SetupCoverage(const std::array<Vec2, 3>& screen, int width,
   auto maxX = MaxInt(p[0].x, MaxInt(p[1].x, p[2].x));
   auto minY = MinInt(p[0].y, MinInt(p[1].y, p[2].y));
   auto maxY = MaxInt(p[0].y, MaxInt(p[1].y, p[2].y));
-  s.box = {MaxInt(0, CeilDiv(minX - Subpixel / 2, Subpixel)),
-           MinInt(width, FloorDiv(maxX - Subpixel / 2, Subpixel) + 1),
-           MaxInt(0, CeilDiv(minY - Subpixel / 2, Subpixel)),
-           MinInt(height, FloorDiv(maxY - Subpixel / 2, Subpixel) + 1)};
+  s.box = {MaxInt(bounds.x0, CeilDiv(minX - Subpixel / 2, Subpixel)),
+           MinInt(bounds.x1, FloorDiv(maxX - Subpixel / 2, Subpixel) + 1),
+           MaxInt(bounds.y0, CeilDiv(minY - Subpixel / 2, Subpixel)),
+           MinInt(bounds.y1, FloorDiv(maxY - Subpixel / 2, Subpixel) + 1)};
   for (int i = 0; i < 3; ++i)
   {
     const auto A = p[i], B = p[(i + 1) % 3];
@@ -256,17 +251,19 @@ void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
   }
   using Pixel = typename Signature<decltype(Main)>::Out;
   auto* const pixels = static_cast<Pixel*>(job.target.data);
-  for (int y = 0; y < job.target.height; ++y)
+  const auto& region = job.region;
+  for (int y = region.bounds.y0; y < region.bounds.y1; ++y)
   {
     const auto Row = static_cast<size_t>(y);
     auto* const dstRow = pixels + Row * job.target.stride;
     auto* const depthRow =
         job.depth ? job.depth->pixels.data() + Row * job.depth->stride
                   : nullptr;
-    for (int x = 0; x < job.target.width; ++x)
+    for (int x = region.bounds.x0; x < region.bounds.x1; ++x)
     {
-      const Vec2 Q{2 * (static_cast<float>(x) + 0.5f) / job.target.width - 1,
-                   1 - 2 * (static_cast<float>(y) + 0.5f) / job.target.height};
+      const Vec2 Q{
+          2 * (static_cast<float>(x - region.x) + 0.5f) / region.width - 1,
+          1 - 2 * (static_cast<float>(y - region.y) + 0.5f) / region.height};
       Vec4 b{Edge(p[1], p[2], Q) / Area, Edge(p[2], p[0], Q) / Area,
              Edge(p[0], p[1], Q) / Area, 0};
       if (b.x < 0 || b.y < 0 || b.z < 0)
@@ -469,8 +466,8 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
     invW[i] = 1.0f / C.w;
     ndcZ[i] = C.z * invW[i];
     p[i] = {C.x * invW[i], C.y * invW[i]};
-    screen[i] = {(p[i].x + 1) * (job.target.width * 0.5f),
-                 (1 - p[i].y) * (job.target.height * 0.5f)};
+    screen[i] = {job.region.x + (p[i].x + 1) * (job.region.width * 0.5f),
+                 job.region.y + (1 - p[i].y) * (job.region.height * 0.5f)};
     if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
           screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
     {
@@ -478,7 +475,7 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
     }
   }
   CoverageSetup coverage;
-  if (!SetupCoverage(screen, job.target.width, job.target.height, coverage))
+  if (!SetupCoverage(screen, job.region.bounds, coverage))
   {
     RasterLegacyTriangle<Main>(job, p, invW, ndcZ, values, uniform);
     return;

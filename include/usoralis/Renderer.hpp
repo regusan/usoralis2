@@ -7,6 +7,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
+#include <optional>
 #include <span>
 #include <string_view>
 #include "PixelFormats.hpp"
@@ -79,6 +80,14 @@ BufferView(std::array<Pixel, N>&, int, int, size_t) -> BufferView<Pixel>;
 template <class Pixel, size_t N>
 BufferView(Pixel (&)[N], int, int, size_t) -> BufferView<Pixel>;
 
+/// @brief カラーターゲット内の座標変換先。左上と寸法を画素単位で指定する。
+/// @note
+/// ターゲットをはみ出す場合も座標変換は変わらず、書き込み範囲だけが狭まる。
+struct Viewport
+{
+  int x, y, width, height;
+};
+
 namespace detail
 {
 /// @brief ターゲットの型を描画カーネル境界で消去する。
@@ -125,7 +134,8 @@ enum class DrawResult : uint8_t
   InvalidMesh,
   InvalidAttribute,
   InsufficientWorkspace,
-  InvalidTarget
+  InvalidTarget,
+  InvalidViewport
 };
 
 /// @brief 直近のDrawの頂点キャッシュ統計。
@@ -167,7 +177,8 @@ struct DrawAccess
                             BoundShader<PixelDesc>);
   static DrawResult Execute(RenderContext&, const Pipeline&, const MeshBinding&,
                             BoundVertexShader, BoundShader<PixelDesc>,
-                            const RenderTarget&, const DepthBufferView*);
+                            const RenderTarget&, const DepthBufferView*,
+                            const std::optional<Viewport>&);
 };
 }  // namespace detail
 
@@ -226,15 +237,17 @@ DrawResult BindMesh(MeshBinding& binding, const Pipeline& pipeline,
 /// @brief 事前リンク済みのMeshを描画する。クリアは行わない。
 /// @note PSの戻り値とカラーターゲットの要素型は一致させる。
 /// @note 深度は同じ幅と高さのD16。depthがnullptrなら深度テストなし。
+/// @note ビューポート省略時はビュー全体を使う。
 template <class Pixel>
 DrawResult Draw(RenderContext& context, const Pipeline& pipeline,
                 const MeshBinding& binding, BoundVertexShader vs,
                 BoundPixelShader<Pixel> ps, BufferView<Pixel> target,
-                const DepthBufferView* depth = nullptr)
+                const DepthBufferView* depth = nullptr,
+                const std::optional<Viewport>& viewport = std::nullopt)
 {
-  return detail::DrawAccess::Execute(context, pipeline, binding, vs,
-                                     {ps.shader, ps.uniform},
-                                     detail::EraseTarget(target), depth);
+  return detail::DrawAccess::Execute(
+      context, pipeline, binding, vs, {ps.shader, ps.uniform},
+      detail::EraseTarget(target), depth, viewport);
 }
 
 }  // namespace usoralis

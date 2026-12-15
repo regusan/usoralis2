@@ -184,7 +184,8 @@ void TriangleCase(pico::Display& display, DisplayTarget target,
     uvs[i * 3 + 2] = {0, 1};
     detail::CoverageSetup setup{};
     uint64_t pixels = 0;
-    if (detail::SetupCoverage(screen, target.width, target.height, setup))
+    if (detail::SetupCoverage(screen, {0, target.width, 0, target.height},
+                              setup))
     {
       detail::WalkScanline2(setup,
                             [&](int, int left, int right)

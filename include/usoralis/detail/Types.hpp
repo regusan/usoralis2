@@ -83,6 +83,25 @@ struct RenderTarget
 
 // ラスタカーネルに渡す共通の実行情報。
 // positionは必須のクリップ座標、varyingはPS入力順に照合済みの属性。
+/// @brief 描画範囲の半開区間。
+struct RasterBounds
+{
+  int x0, x1, y0, y1;
+};
+
+/// @brief ビューポート座標変換と、実際に書き込める範囲。
+struct RasterRegion
+{
+  int x, y, width, height;
+  RasterBounds bounds;
+};
+
+/// @brief ターゲット全体へ描画する領域を作る。
+constexpr RasterRegion FullRegion(int width, int height)
+{
+  return {0, 0, width, height, {0, width, 0, height}};
+}
+
 /// @brief ラスタカーネルの実行情報。
 struct RasterJob
 {
@@ -91,6 +110,7 @@ struct RasterJob
   std::span<const uint16_t> indices;
   const void* uniform;
   const RenderTarget& target;
+  const RasterRegion& region;
   const DepthBufferView* depth = nullptr;
 };
 // VSの入出力インターフェースと専用頂点カーネルの入口。

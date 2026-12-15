@@ -26,8 +26,8 @@ void RasterBarycentricKernel(const RasterJob& job)
       invW[i] = 1.0f / Clip.w;
       ndcZ[i] = Clip.z * invW[i];
       p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
-      screen[i] = {(p[i].x + 1) * (job.target.width * 0.5f),
-                   (1 - p[i].y) * (job.target.height * 0.5f)};
+      screen[i] = {job.region.x + (p[i].x + 1) * (job.region.width * 0.5f),
+                   job.region.y + (1 - p[i].y) * (job.region.height * 0.5f)};
       // 非有限座
       if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
             screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
@@ -42,7 +42,7 @@ void RasterBarycentricKernel(const RasterJob& job)
       continue;
     }
     CoverageSetup coverage;
-    if (!SetupCoverage(screen, job.target.width, job.target.height, coverage))
+    if (!SetupCoverage(screen, job.region.bounds, coverage))
     {
       RasterLegacyTriangle<Main>(job, p, invW, ndcZ, values, uniform);
       continue;

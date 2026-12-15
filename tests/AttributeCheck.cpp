@@ -259,10 +259,15 @@ void CheckNearClip()
   std::vector<MixedIn> a, b;
   const CaptureUniform Au{&a}, Bu{&b};
   const auto RasterTarget = EraseTarget(Target);
-  const RasterJob Job{SoA("clipPosition", Clip), Vary, Indices, &Au,
-                      RasterTarget};
-  const RasterJob Ref{SoA("clipPosition", RefClip), RefVary, RefIndices, &Bu,
-                      RasterTarget};
+  constexpr auto Region = FullRegion(Width, Height);
+  const RasterJob Job{
+      SoA("clipPosition", Clip), Vary, Indices, &Au, RasterTarget, Region};
+  const RasterJob Ref{SoA("clipPosition", RefClip),
+                      RefVary,
+                      RefIndices,
+                      &Bu,
+                      RasterTarget,
+                      Region};
   RasterKernel<CaptureMain>(Job);
   RasterKernel<CaptureMain>(Ref);
   if (a.empty() || a.size() != b.size())
@@ -335,15 +340,20 @@ int main()
       continue;
     }
     CoverageSetup coverage;
-    if (!SetupCoverage(screen, Width, Height, coverage))
+    if (!SetupCoverage(screen, {0, Width, 0, Height}, coverage))
     {
       std::abort();
     }
     const Stream Vary[] = {SoA("uv", uv), SoA("light", light),
                            SoA("extra", extra), SoA("id", id)};
     const auto RasterTarget = EraseTarget(Target);
-    const RasterJob Job{SoA("clipPosition", clip), Vary, Indices, &Uniform,
-                        RasterTarget};
+    constexpr auto Region = FullRegion(Width, Height);
+    const RasterJob Job{SoA("clipPosition", clip),
+                        Vary,
+                        Indices,
+                        &Uniform,
+                        RasterTarget,
+                        Region};
     samples.clear();
     RasterKernel<CaptureMain>(Job);
     size_t k = 0;
