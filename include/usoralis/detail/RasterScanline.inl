@@ -419,37 +419,53 @@ T ResolvePerspective(const T& value, float reciprocal)
   return result;
 }
 
-// 近面で生成した頂点にも元のFlat値を引き継ぐ。
-/// @brief クリップ空間の辺上で属性を補間する。
-template <class In>
-In ClipAttributes(const In& a, const In& b, const In& flat, float t,
-                  float screenT)
+/// @brief クリップ座標と元の三角形に対する重み。
+struct DepthClipVertex
 {
-  In out{};
-  Fields<In>(
-      [&]<auto M, Interpolation Mode>(std::string_view)
-      {
-        if constexpr (Mode == Flat)
-        {
-          out.*M = flat.*M;
-        }
-        else
-        {
-          const float Weight = Mode == Perspective ? t : screenT;
-          out.*M = (a.*M) * (1.0f - Weight) + (b.*M) * Weight;
-        }
-      });
-  return out;
+  Vec4 position;
+  Vec3 weights;
+};
+
+/// @brief 同次空間の近面または遠面で凸多角形を切り取る。
+template <bool Near>
+size_t ClipDepthPlane(std::span<const DepthClipVertex> input,
+                      std::span<DepthClipVertex> output)
+{
+  const auto Distance = [](Vec4 p)
+  {
+    return Near ? p.w + p.z : p.w - p.z;
+  };
+  size_t count = 0;
+  for (size_t i = 0; i < input.size(); ++i)
+  {
+    const auto& a = input[i];
+    const auto& b = input[(i + 1) % input.size()];
+    const float Da = Distance(a.position), Db = Distance(b.position);
+    // 面上の頂点はそのまま使い、同じ頂点を二重に追加しない。
+    const bool Keep = Da >= 0;
+    const bool Crosses = (Da < 0 && Db > 0) || (Da > 0 && Db < 0);
+    // 丸めで退化した入力でも作業配列の容量を越えない。
+    if (output.size() - count <
+        static_cast<size_t>(Keep) + static_cast<size_t>(Crosses))
+    {
+      return 0;
+    }
+    if (Keep)
+    {
+      output[count++] = a;
+    }
+    if (Crosses)
+    {
+      const float T = Da / (Da - Db);
+      auto position = a.position + (b.position - a.position) * T;
+      position.z = Near ? -position.w : position.w;
+      output[count++] = {position, a.weights + (b.weights - a.weights) * T};
+    }
+  }
+  return count;
 }
 
-/// @brief クリップ座標の辺上の点を生成する。
-inline Vec4 ClipLerp(Vec4 a, Vec4 b, float t)
-{
-  return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t,
-          a.w + (b.w - a.w) * t};
-}
-
-/// @brief 近面処理後の三角形を描画する。
+/// @brief 同次深度範囲内の三角形を描画する。
 template <auto Main, class In, class U>
 void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
                     const std::array<In, 3>& values, const U& uniform)
@@ -559,8 +575,57 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
   WalkScanline2(coverage, span);
 }
 
-// 近面 z+w=0 をSutherland-Hodgman法で処理する。最大4頂点。
-/// @brief Scanline2と属性増分補間によるラスタカーネル。
+/// @brief 近遠面を横切る三角形を切り取り、残った多角形を描画する。
+template <auto Main, class In, class U>
+void RasterDepthClipped(const RasterJob& job, const std::array<Vec4, 3>& clip,
+                        const std::array<In, 3>& values, const U& uniform,
+                        bool clipNear, bool clipFar)
+{
+  const DepthClipVertex Triangle[] = {
+      {clip[0], {1, 0, 0}}, {clip[1], {0, 1, 0}}, {clip[2], {0, 0, 1}}};
+  // 1面あたり最大1頂点増えるため、3 → 4 → 5 頂点。
+  std::array<DepthClipVertex, 4> nearPolygon;
+  std::array<DepthClipVertex, 5> farPolygon;
+  std::span<const DepthClipVertex> polygon = Triangle;
+  if (clipNear)
+  {
+    const auto Count = ClipDepthPlane<true>(polygon, nearPolygon);
+    polygon = std::span(nearPolygon).first(Count);
+  }
+  if (clipFar)
+  {
+    const auto Count = ClipDepthPlane<false>(polygon, farPolygon);
+    polygon = std::span(farPolygon).first(Count);
+  }
+  if (polygon.size() < 3)
+  {
+    return;
+  }
+
+  std::array<In, 5> attributes;
+  for (size_t i = 0; i < polygon.size(); ++i)
+  {
+    const auto& v = polygon[i];
+    const float W = v.position.w;
+    if (!(W > 0 && W <= 3.402823466e38f))
+    {
+      return;
+    }
+    // 最後に画面空間の重みに変換する。片方の面だけではw=0を含みうる。
+    const Vec4 Screen{v.weights.x * clip[0].w / W, v.weights.y * clip[1].w / W,
+                      v.weights.z * clip[2].w / W, 0};
+    attributes[i] = Interpolate(values, Screen, {v.weights, 0});
+  }
+  for (size_t i = 1; i + 1 < polygon.size(); ++i)
+  {
+    const std::array<Vec4, 3> P{polygon[0].position, polygon[i].position,
+                                polygon[i + 1].position};
+    const std::array<In, 3> V{attributes[0], attributes[i], attributes[i + 1]};
+    RasterTriangle<Main>(job, P, V, uniform);
+  }
+}
+
+/// @brief 近遠面を処理してから走査線と属性増分補間で描画する。
 template <auto Main>
 void RasterKernel(const RasterJob& job)
 {
@@ -571,62 +636,23 @@ void RasterKernel(const RasterJob& job)
   {
     std::array<Vec4, 3> clip;
     std::array<In, 3> values;
-    std::array<float, 3> distances;
-    unsigned inside = 0;
+    unsigned nearInside = 0, farInside = 0;
     for (int i = 0; i < 3; ++i)
     {
       const auto V = job.indices[t + i];
       clip[i] = Load<Vec4>(job.position, V);
-      distances[i] = clip[i].z + clip[i].w;
-      inside += distances[i] >= 0;
+      nearInside += clip[i].z >= -clip[i].w;
+      farInside += clip[i].z <= clip[i].w;
       values[i] = Gather<In>(job.varying, V);
     }
-    if (inside == 3)
+    if (nearInside == 3 && farInside == 3)
     {
       RasterTriangle<Main>(job, clip, values, uniform);
-      continue;
     }
-    if (!inside)
+    else if (nearInside && farInside)
     {
-      continue;
-    }
-
-    std::array<Vec4, 4> positions;
-    std::array<In, 4> attributes;
-    size_t count = 0;
-    for (int i = 0; i < 3; ++i)
-    {
-      const int J = (i + 1) % 3;
-      const bool A = distances[i] >= 0, B = distances[J] >= 0;
-      if (A)
-      {
-        positions[count] = clip[i];
-        attributes[count++] =
-            ClipAttributes(values[i], values[i], values[0], 0.0f, 0.0f);
-      }
-      if (A != B)
-      {
-        const float T = distances[i] / (distances[i] - distances[J]);
-        auto p = ClipLerp(clip[i], clip[J], T);
-        p.z = -p.w;
-        if (!(p.w > 0))
-        {
-          count = 0;
-          break;
-        }
-        // NoPerspectiveは画面空間の辺上の位置で補間する。
-        const float ScreenT = T * clip[J].w / p.w;
-        positions[count] = p;
-        attributes[count++] =
-            ClipAttributes(values[i], values[J], values[0], T, ScreenT);
-      }
-    }
-    for (size_t i = 1; i + 1 < count; ++i)
-    {
-      const std::array<Vec4, 3> P{positions[0], positions[i], positions[i + 1]};
-      const std::array<In, 3> V{attributes[0], attributes[i],
-                                attributes[i + 1]};
-      RasterTriangle<Main>(job, P, V, uniform);
+      RasterDepthClipped<Main>(job, clip, values, uniform, nearInside != 3,
+                               farInside != 3);
     }
   }
 }

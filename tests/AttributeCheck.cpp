@@ -229,11 +229,11 @@ void CheckDepthDraw()
   }
 }
 
-/// @brief 近面をまたぐ三角形を、手動でクリップした四角形と比較する。
-void CheckNearClip()
+/// @brief 近面または遠面をまたぐ三角形を、手動でクリップした四角形と比較する。
+void CheckSingleClip(float plane)
 {
   const Vec4 Clip[] = {
-      {0, 0.75f, -2, 1}, {-0.75f, -0.75f, 0, 1}, {0.75f, -0.75f, 0, 1}};
+      {0, 0.75f, 2 * plane, 1}, {-0.75f, -0.75f, 0, 1}, {0.75f, -0.75f, 0, 1}};
   const Uv Uvs[] = {{0, 1}, {0, 0}, {1, 0}};
   const float Light[] = {0, 2, 4};
   const float Extra[] = {2, 4, 6};
@@ -242,10 +242,10 @@ void CheckNearClip()
   const Stream Vary[] = {SoA("uv", Uvs), SoA("light", Light),
                          SoA("extra", Extra), SoA("id", Id)};
 
-  const Vec4 RefClip[] = {{-0.375f, 0, -1, 1},
+  const Vec4 RefClip[] = {{-0.375f, 0, plane, 1},
                           {-0.75f, -0.75f, 0, 1},
                           {0.75f, -0.75f, 0, 1},
-                          {0.375f, 0, -1, 1}};
+                          {0.375f, 0, plane, 1}};
   const Uv RefUvs[] = {{0, 0.5f}, {0, 0}, {1, 0}, {0.5f, 0.5f}};
   const float RefLight[] = {1, 2, 4, 2};
   const float RefExtra[] = {3, 4, 6, 4};
@@ -287,12 +287,125 @@ void CheckNearClip()
   }
 }
 
+/// @brief
+/// 深度範囲外と、近遠面を両方またぐ三角形を深度バッファの有無で検証する。
+void CheckDepthClip()
+{
+  const Vec4 Clip[] = {
+      {-0.75f, -0.5f, -2, 1}, {0.75f, -0.5f, 2, 1}, {0, 2.25f, 0, 3}};
+  const Vec4 RefClip[] = {{-0.375f, -0.5f, -1, 1},
+                          {0.375f, -0.5f, 1, 1},
+                          {0.5625f, 0.1875f, 1.5f, 1.5f},
+                          {0, 2.25f, 0, 3},
+                          {-0.5625f, 0.1875f, -1.5f, 1.5f}};
+  const Uv Uvs[] = {{0, 0}, {1, 0}, {0, 1}};
+  const Uv RefUvs[] = {
+      {0.25f, 0}, {0.75f, 0}, {0.75f, 0.25f}, {0, 1}, {0, 0.25f}};
+  const float Light[] = {0, 4, 8};
+  const float RefLight[] = {1, 3, 6, 8, 4};
+  const float Extra[] = {2, 2, 2};
+  const float RefExtra[] = {2, 2, 2, 2, 2};
+  const uint32_t Id[] = {31, 42, 57};
+  const uint32_t RefId[] = {31, 31, 31, 31, 31};
+  const uint16_t Indices[] = {0, 1, 2};
+  const uint16_t RefIndices[] = {0, 1, 2, 0, 2, 3, 0, 3, 4};
+  const Stream Vary[] = {SoA("uv", Uvs), SoA("light", Light),
+                         SoA("extra", Extra), SoA("id", Id)};
+  const Stream RefVary[] = {SoA("uv", RefUvs), SoA("light", RefLight),
+                            SoA("extra", RefExtra), SoA("id", RefId)};
+
+  constexpr auto PixelCount = Width * Height;
+  std::array<Color, PixelCount> pixels{}, refPixels{};
+  std::array<uint16_t, PixelCount> depth{}, refDepth{};
+  const BufferView Target{pixels, Width, Height, Width},
+      RefTarget{refPixels, Width, Height, Width};
+  const DepthBufferView Depth{depth, Width, Height, Width},
+      RefDepth{refDepth, Width, Height, Width};
+  const auto RasterTarget = EraseTarget(Target);
+  const auto RasterRef = EraseTarget(RefTarget);
+  constexpr auto Region = FullRegion(Width, Height);
+  std::vector<MixedIn> a, b;
+  const CaptureUniform Au{&a}, Bu{&b};
+  for (const bool UseDepth : {false, true})
+  {
+    depth.fill(0xffffu);
+    for (const float Z : {-2.0f, 2.0f})
+    {
+      const Vec4 Outside[] = {
+          {-0.75f, -0.5f, Z, 1}, {0.75f, -0.5f, Z, 1}, {0, 0.75f, Z, 1}};
+      const RasterJob Job{SoA("clipPosition", Outside),
+                          Vary,
+                          Indices,
+                          &Au,
+                          RasterTarget,
+                          Region,
+                          UseDepth ? &Depth : nullptr};
+      RasterKernel<CaptureMain>(Job);
+      if (!a.empty() || !std::ranges::all_of(depth,
+                                             [](uint16_t z)
+                                             {
+                                               return z == 0xffffu;
+                                             }))
+      {
+        std::cerr << "outside depth clip: z=" << Z << ", depth=" << UseDepth
+                  << '\n';
+        std::abort();
+      }
+    }
+
+    pixels.fill({});
+    refPixels.fill({});
+    refDepth.fill(0xffffu);
+    const RasterJob Job{
+        SoA("clipPosition", Clip),  Vary, Indices, &Au, RasterTarget, Region,
+        UseDepth ? &Depth : nullptr};
+    const RasterJob Ref{SoA("clipPosition", RefClip),
+                        RefVary,
+                        RefIndices,
+                        &Bu,
+                        RasterRef,
+                        Region,
+                        UseDepth ? &RefDepth : nullptr};
+    RasterKernel<CaptureMain>(Job);
+    RasterKernel<CaptureMain>(Ref);
+    if (a.empty() || a.size() != b.size())
+    {
+      std::cerr << "depth clip coverage: " << a.size() << " != " << b.size()
+                << ", depth=" << UseDepth << '\n';
+      std::abort();
+    }
+    for (size_t i = 0; i < PixelCount; ++i)
+    {
+      if (pixels[i].r != refPixels[i].r ||
+          std::abs(static_cast<int>(depth[i]) - refDepth[i]) > 1)
+      {
+        std::abort();
+      }
+    }
+    for (size_t i = 0; i < a.size(); ++i)
+    {
+      if (a[i].id != 31 || b[i].id != 31 ||
+          std::abs(a[i].uv.x - b[i].uv.x) > 0.0001f ||
+          std::abs(a[i].uv.y - b[i].uv.y) > 0.0001f ||
+          std::abs(a[i].light - b[i].light) > 0.0001f ||
+          std::abs(a[i].extra - b[i].extra) > 0.0001f)
+      {
+        std::abort();
+      }
+    }
+    a.clear();
+    b.clear();
+  }
+}
+
 /// @brief 実行入口。
 int main()
 {
   CheckVertexCache();
   CheckDepthDraw();
-  CheckNearClip();
+  CheckSingleClip(-1);
+  CheckSingleClip(1);
+  CheckDepthClip();
   // LESS、遠面クリア値、範囲外の深度を検証する。
   uint16_t depth = 0xffffu;
   if (!TestDepth(&depth, 0.5f) || TestDepth(&depth, 0.5f) ||
