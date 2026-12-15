@@ -25,6 +25,8 @@ CTest では画像を `build/validation/output/<テスト名>/` に出力する�
 | `app_vertex_demo packed` | `packed.bmp`、`float.bmp` | XY を `int16_t × 2` に圧縮して VS で復元。XY の容量は8→4バイトで、同じ格子上の float 版と画素が一致する。 |
 | `app_vertex_demo arm` | `arm_00.bmp` ～ `arm_11.bmp` | 肩・肘・手首の親子変換を Uniform で渡す。頂点はそれぞれ1本のボーンに従う剛体スキニング。 |
 
+`app_probes_demo wire` は対辺までの画素距離を線形補間して `wireframe.bmp` を描く。三角形の内部にも深度を書き、後ろの辺を隠す。ネイティブの線描画モードではない。`app_probes_demo d16` は `d16_precision.bmp` に、D16で同値になる0.25段差と区別できる2段差を比較する。同値の場合のみ先に描いた方が残ることを深度読み戻しで確認する。
+
 ## ビューと複数パス
 
 | 実行ファイルと引数 | 出力 | 確かめること |
@@ -45,6 +47,8 @@ CTest では画像を `build/validation/output/<テスト名>/` に出力する�
 | `tile` | `tile.bmp` | アプリで候補を振り分け、32×32の作業バッファを再利用。全画面描画と色・深度が一致する。タイルフォワードであり、シェーディングは可視性確定後まで遅らせない。 |
 | `tile_deferred` | `tile-deferred.bmp` | タイルの最終可視IDを先に確定し、見えた画素だけを着色。全画面・タイルフォワードと画素が一致する。定色の例で、属性の再構築や透過は行わない。 |
 | `depth_cutout_fallback` | `depth-cutout-color.bmp`、`depth-cutout-visibility.bmp` | UV と被覆をレンダラーで描き、アプリが切り抜きと可視性を確定して着色。半透明のブレンドは行わない。 |
-| `screen_space` | `screen-base.ppm`、`screen-ssao.ppm`、`screen-ssr.ppm`、`screen-taa.ppm` | 描画した G-buffer をアプリの CPU ループで処理する。SSR は画面外を参照せず、TAA は静止視点で複数のジッター付きサンプルを蓄積する。動きの再投影は行わない。 |
+| `screen_space` | `screen-base.ppm`、`screen-ssao.ppm`、`screen-ssr.ppm`、`screen-taa.ppm`、`screen-taa-moving-base.ppm`、`screen-taa-moving.ppm` | G-buffer をアプリの CPU ループで処理する。SSR は画面外を参照せず、TAA は静止視点の蓄積と移動カメラの履歴再投影を比較。動く物体の追跡は対象外。 |
+
+PS の `std::optional<Pixel>` と `DepthState` を備えたレンダラーでは、設定時に `-DUSORALIS_VALIDATION_NATIVE_DEPTH=ON` を渡すと `depth_cutout_native` も検証できる。先行パスの LESS・深度書き込みありと、色パスの EQUAL・深度書き込みなしを切り替える。非ネイティブ版との色・可視性の一致と、色パス後の深度不変を検証する。色書き込みを無効にはせず、先行パスのカラーにはカードの ID を出力する。
 
 各サンプルの描画一致や処理回数は方式の検証用で、実行速度や Pico 実機上の性能を示す値ではない。

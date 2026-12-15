@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <optional>
 #include <vector>
 
 namespace
@@ -51,6 +52,7 @@ struct FragmentInput
 struct Uniform
 {
   std::size_t layer;
+  std::size_t* shadeCalls = nullptr;
 };
 
 /// @brief 既にクリップ空間にある頂点を渡す。
@@ -106,7 +108,8 @@ Rgb8 Shade(Vec2 uv, std::size_t layer)
 
 /// @brief 同じカード形状を任意の画素シェーダーで描く。
 template <auto PsMain, class Pixel, class Submit>
-bool RenderLayer(std::size_t layer, BufferView<Pixel> target, Submit submit)
+bool RenderLayer(std::size_t layer, BufferView<Pixel> target, Submit submit,
+                 std::size_t* shadeCalls = nullptr)
 {
   const auto& rect = Layers[layer];
   const Vec4 Positions[] = {{rect.x0, rect.y0, rect.depth, 1},
@@ -117,7 +120,7 @@ bool RenderLayer(std::size_t layer, BufferView<Pixel> target, Submit submit)
   const uint16_t Indices[] = {0, 1, 2, 0, 2, 3};
   const Stream Streams[] = {SoA("clipPosition", Positions), SoA("uv", Uvs)};
   const Mesh MeshData{Streams, Indices, 4};
-  const Uniform Params{layer};
+  const Uniform Params{layer, shadeCalls};
   const auto Vs = MakeVertexShader<Project>()(Params);
   const auto Ps = MakePixelShader<PsMain>()(Params);
   Pipeline pipeline;
@@ -145,6 +148,76 @@ bool Same(const std::vector<Rgb8>& a, const std::vector<Rgb8>& b)
                                      a.blue == b.blue;
                             });
 }
+#if defined(DEPTH_CUTOUT_NATIVE)
+/// @brief 切り抜きが通ったときだけ可視カードを記録する。
+std::optional<Rgb8> Mark(const FragmentInput& in, const Uniform& params)
+{
+  if (!IsSolid(in.uv, params.layer))
+  {
+    return std::nullopt;
+  }
+  return IdColors[params.layer];
+}
+
+/// @brief 深度テストを通過した画素だけ着色する。
+std::optional<Rgb8> ShadeVisible(const FragmentInput& in, const Uniform& params)
+{
+  if (!IsSolid(in.uv, params.layer))
+  {
+    return std::nullopt;
+  }
+  ++*params.shadeCalls;
+  return Shade(in.uv, params.layer);
+}
+
+/// @brief レンダラーのdiscardと深度状態で本物の二段描画を行う。
+bool CheckNative(RenderContext& context, const std::vector<Rgb8>& expected,
+                 const std::vector<Rgb8>& expectedMask,
+                 std::size_t expectedShadeCalls)
+{
+  std::vector<uint16_t> depths(Count, FarDepth);
+  std::vector<Rgb8> shaded(Count, Background);
+  std::vector<Rgb8> mask(Count, Background);
+  std::size_t shadeCalls = 0;
+  const DepthBufferView Depth{std::span{depths}, Width, Height, Width};
+  const BufferView<Rgb8> Mask{std::span{mask}, Width, Height, Width};
+  const BufferView<Rgb8> Shaded{std::span{shaded}, Width, Height, Width};
+
+  // 画素カラーは不要だが、この例では可視パスの出力を診断画像として利用する。
+  const auto Prepass = [&](const Pipeline& pipeline, const MeshBinding& binding,
+                           BoundVertexShader vs, BoundPixelShader<Rgb8> ps,
+                           BufferView<Rgb8> target)
+  {
+    return Draw(context, pipeline, binding, vs, ps, target, &Depth,
+                std::nullopt, DepthState{DepthCompare::Less, true});
+  };
+  const auto ColorPass = [&](const Pipeline& pipeline,
+                             const MeshBinding& binding, BoundVertexShader vs,
+                             BoundPixelShader<Rgb8> ps, BufferView<Rgb8> target)
+  {
+    return Draw(context, pipeline, binding, vs, ps, target, &Depth,
+                std::nullopt, DepthState{DepthCompare::Equal, false});
+  };
+  for (std::size_t layer = Layers.size(); layer > 0; --layer)
+  {
+    if (!RenderLayer<Mark>(layer - 1, Mask, Prepass))
+    {
+      return false;
+    }
+  }
+  const auto DepthBeforeColor = depths;
+  for (std::size_t layer = 0; layer < Layers.size(); ++layer)
+  {
+    if (!RenderLayer<ShadeVisible>(layer, Shaded, ColorPass, &shadeCalls))
+    {
+      return false;
+    }
+  }
+  std::cout << "Native shade calls=" << shadeCalls << '\n';
+  return depths == DepthBeforeColor && shadeCalls == expectedShadeCalls &&
+         Same(expected, shaded) && Same(expectedMask, mask);
+}
+#endif
 }  // namespace
 
 /// @brief 前後に重なったカードを描き、先行可視判定と直接描画の一致を検証する。
@@ -220,6 +293,14 @@ int main()
     std::cerr << "Comparison failed\n";
     return 1;
   }
+#if defined(DEPTH_CUTOUT_NATIVE)
+  if (!CheckNative(context, resolved, mask, acceptedCalls))
+  {
+    std::cerr << "Native prepass differs from reference\n";
+    return 1;
+  }
+  std::cout << "Native prepass matches app reference\n";
+#endif
   return WriteBmp24("depth-cutout-color.bmp", resolved, Width, Height) &&
                  WriteBmp24("depth-cutout-visibility.bmp", mask, Width, Height)
              ? 0

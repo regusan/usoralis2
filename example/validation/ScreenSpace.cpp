@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <glm/gtc/matrix_transform.hpp>
+#include <iostream>
 #include <stdexcept>
 #include <vector>
 
@@ -236,6 +237,56 @@ Image Filter(const GBuffer& buffer, const Camera& camera, bool ao, bool ssr)
   return result;
 }
 
+/// @brief 現在の可視点を前フレームに再投影し、対応する履歴のみを混合する。
+Image Reproject(const GBuffer& current, const GBuffer& previous,
+                const Camera& camera, const Camera& previousCamera,
+                const Image& frame, const Image& history, size_t& accepted,
+                size_t& rejected)
+{
+  Image resolved = frame;
+  const auto previousFromCurrent =
+      previousCamera.view * glm::inverse(camera.view);
+  for (size_t i = 0; i < Count; ++i)
+  {
+    const auto& m = current[i];
+    if (m.position.z >= -0.01f)
+    {
+      continue;
+    }
+    const auto pv = Vec3(previousFromCurrent * Vec4(m.position, 1));
+    if (pv.z >= -0.1f)
+    {
+      ++rejected;
+      continue;
+    }
+    const auto xy = Project(pv, previousCamera);
+    const auto* surface = Lookup(previous, xy);
+    if (!surface || std::abs(surface->position.z - pv.z) > 0.045f)
+    {
+      ++rejected;
+      continue;
+    }
+    const int x = static_cast<int>(xy.x), y = static_cast<int>(xy.y);
+    Vec3 low = frame[i], high = frame[i];
+    const int cx = static_cast<int>(i % Width),
+              cy = static_cast<int>(i / Width);
+    for (int dy = -1; dy <= 1; ++dy)
+    {
+      for (int dx = -1; dx <= 1; ++dx)
+      {
+        const int sx = std::clamp(cx + dx, 0, Width - 1);
+        const int sy = std::clamp(cy + dy, 0, Height - 1);
+        low = glm::min(low, frame[sy * Width + sx]);
+        high = glm::max(high, frame[sy * Width + sx]);
+      }
+    }
+    resolved[i] =
+        glm::mix(frame[i], glm::clamp(history[y * Width + x], low, high), 0.8f);
+    ++accepted;
+  }
+  return resolved;
+}
+
 void Write(const char* name, const Image& image)
 {
   std::ofstream out(name, std::ios::binary);
@@ -293,4 +344,30 @@ int main()
     }
   }
   Write("screen-taa.ppm", history);
+
+  // カメラと注視点を平行移動する。シーンは静止なので、可視点の
+  // ワールド位置から前フレームの座標と深度を得られる。
+  Camera previousCamera = camera;
+  GBuffer previous;
+  Image movingHistory, raw;
+  size_t accepted = 0, rejected = 0;
+  for (int frame = 0; frame < 24; ++frame)
+  {
+    const Vec3 shift((frame - 23) * 0.012f, 0, 0);
+    camera.view = glm::lookAt(Vec3(3.2f, 2.05f, 5.0f) + shift,
+                              Vec3(0, 0.65f, 0) + shift, Vec3(0, 1, 0));
+    camera.jitter = sequence[frame % std::size(sequence)];
+    auto current = Render(geometry, camera);
+    raw = Filter(current, camera, false, false);
+    movingHistory = frame == 0
+                        ? raw
+                        : Reproject(current, previous, camera, previousCamera,
+                                    raw, movingHistory, accepted, rejected);
+    previousCamera = camera;
+    previous = std::move(current);
+  }
+  Write("screen-taa-moving-base.ppm", raw);
+  Write("screen-taa-moving.ppm", movingHistory);
+  std::cout << "Moving TAA accepted: " << accepted << "; rejected: " << rejected
+            << '\n';
 }
