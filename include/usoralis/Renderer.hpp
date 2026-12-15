@@ -95,34 +95,28 @@ static_assert(Rgb565{0, 255, 0}.value == 0x07e0);
 static_assert(Rgb565{0, 0, 255}.value == 0x001f);
 static_assert(Rgb565{255, 255, 255}.value == 0xffff);
 
-/// @brief 固定解像度のフレームバッファ。
-struct Framebuffer
+/// @brief ビルドターゲットで解像度と画素形式を固定した非所有の描画先。
+struct FramebufferView
 {
-  // ビルドターゲットごとに解像度を統一する。
 #if defined(USORALIS_FRAMEBUFFER_WIDTH)
   static constexpr int Width = USORALIS_FRAMEBUFFER_WIDTH;
 #else
   static constexpr int Width = 320;
 #endif
   static constexpr int Height = 240;
+  static constexpr size_t PixelCount = Width * Height;
 #if defined(USORALIS_FRAMEBUFFER_RGB565)
   using Pixel = Rgb565;
 #else
   using Pixel = Color;
 #endif
-  std::array<Pixel, Width * Height> pixels{};
+  std::span<Pixel, PixelCount> pixels;
 };
 
-/// @brief 共有可能なD16_UNORM深度バッファ。フレーム開始時にClearする。
-struct DepthBuffer
+/// @brief 固定解像度の非所有D16_UNORMバッファ。クリアは呼び出し側で行う。
+struct DepthBufferView
 {
-  std::array<uint16_t, Framebuffer::Width * Framebuffer::Height> values;
-
-  /// @brief 遠面の深度で初期化する。
-  void Clear()
-  {
-    values.fill(0xffffu);
-  }
+  std::span<uint16_t, FramebufferView::PixelCount> values;
 };
 
 /// @brief Uniformを束縛した頂点シェーダー。
@@ -176,8 +170,21 @@ struct RenderContext
   size_t peakBytes = 0;
 };
 
-/// @brief Meshとシェーダーのリンク結果。頂点・Indexの実体は外部で保持する。
-/// @note 構築後にMeshのIndexや属性の構成を変更した場合は再構築する。
+/// @brief 呼び出し側が固定容量で確保する作業領域。
+template <size_t Bytes, size_t Alignment>
+struct RenderStorage
+{
+  alignas(Alignment) std::array<std::byte, Bytes> bytes;
+
+  RenderContext Context() &
+  {
+    return {bytes};
+  }
+};
+
+class MeshBinding;
+
+/// @brief 頂点・ピクセルシェーダー間のリンク結果。MeshやUniformは保持しない。
 class Pipeline
 {
  public:
@@ -191,15 +198,15 @@ class Pipeline
   }
 
  private:
-  friend DrawResult PreparePipeline(Pipeline&, const Mesh&, BoundVertexShader,
+  friend DrawResult PreparePipeline(Pipeline&, BoundVertexShader,
                                     BoundPixelShader);
-  friend DrawResult Draw(RenderContext&, const Pipeline&, BoundVertexShader,
-                         BoundPixelShader, Framebuffer&, DepthBuffer*);
+  friend DrawResult BindMesh(MeshBinding&, const Pipeline&, const Mesh&);
+  friend DrawResult Draw(RenderContext&, const Pipeline&, const MeshBinding&,
+                         BoundVertexShader, BoundPixelShader, FramebufferView,
+                         const DepthBufferView*);
 
-  std::span<const uint16_t> indices_;
   detail::VertexDesc vertex_{};
   detail::PixelDesc pixel_{};
-  std::array<Stream, MaxAttributes> input_{};
   std::array<size_t, MaxAttributes> offsets_{};
   std::array<size_t, MaxAttributes> slots_{};
   size_t position_ = 0;
@@ -207,29 +214,36 @@ class Pipeline
   bool ready_ = false;
 };
 
-/// @brief Indexの検証と属性リンクを事前に行う。動的確保は行わない。
-DrawResult PreparePipeline(Pipeline& pipeline, const Mesh& mesh,
-                           BoundVertexShader vs, BoundPixelShader ps);
+/// @brief MeshのIndexと頂点入力を参照する。配列の寿命は呼び出し側で管理する。
+/// @note Indexや属性構成の変更後はBindMeshをやり直す。
+class MeshBinding
+{
+ private:
+  friend DrawResult BindMesh(MeshBinding&, const Pipeline&, const Mesh&);
+  friend DrawResult Draw(RenderContext&, const Pipeline&, const MeshBinding&,
+                         BoundVertexShader, BoundPixelShader, FramebufferView,
+                         const DepthBufferView*);
 
-/// @brief 事前リンク済みのMeshを描画する。UniformはDrawごとに変更可能。
+  std::span<const uint16_t> indices_;
+  std::span<const detail::AttributeDesc> vertexInputs_;
+  std::array<Stream, Pipeline::MaxAttributes> input_{};
+  bool ready_ = false;
+};
+
+/// @brief シェーダー間の属性をリンクして必要な作業領域を計算する。
+DrawResult PreparePipeline(Pipeline& pipeline, BoundVertexShader vs,
+                           BoundPixelShader ps);
+
+/// @brief Indexと頂点入力を検証し、Pipelineで使えるMeshBindingを作る。
+DrawResult BindMesh(MeshBinding& binding, const Pipeline& pipeline,
+                    const Mesh& mesh);
+
+/// @brief 事前リンク済みのMeshを描画する。ターゲットのクリアは行わない。
+/// @note UniformはDrawごとに差し替え可能。depthがnullptrなら深度テストなし。
 DrawResult Draw(RenderContext& context, const Pipeline& pipeline,
-                BoundVertexShader vs, BoundPixelShader ps, Framebuffer& target,
-                DepthBuffer* depth = nullptr);
-
-/// @brief 固定容量の頂点キャッシュを使って三角形ごとに描画する。
-DrawResult Draw(RenderContext& context, const Mesh& mesh, BoundVertexShader vs,
-                BoundPixelShader ps, Framebuffer& target,
-                DepthBuffer* depth = nullptr);
-
-/// @brief 互換用の固定作業領域を使って描画する。並列実行不可。
-/// @param mesh 描画対象のメッシュ。
-/// @param vs Uniformを束縛済みの頂点シェーダー。
-/// @param ps Uniformを束縛済みのピクセルシェーダー。
-/// @param target 描画先。
-/// @param depth 深度バッファ。nullptrなら深度テストを無効にする。
-/// @return 描画の結果。
-DrawResult Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
-                Framebuffer& target, DepthBuffer* depth = nullptr);
+                const MeshBinding& binding, BoundVertexShader vs,
+                BoundPixelShader ps, FramebufferView target,
+                const DepthBufferView* depth = nullptr);
 
 }  // namespace usoralis
 

@@ -29,11 +29,12 @@ class Display
   /// @brief 転送終了まで待つ。送信中のバッファは変更しないこと。
   void Wait();
   /// @brief 前回の転送を待ち、新しい非同期転送を開始する。
-  void Submit(const Framebuffer& target);
+  void Submit(std::span<const Rgb565, FramebufferView::PixelCount> pixels);
   /// @brief 同期転送を行う。
-  void Present(const Framebuffer& target);
+  void Present(std::span<const Rgb565, FramebufferView::PixelCount> pixels);
   /// @brief ハードウェアSPIで比較用のCPU/DMA転送を行う。
-  void PresentSpi(const Framebuffer& target, bool dma);
+  void PresentSpi(std::span<const Rgb565, FramebufferView::PixelCount> pixels,
+                  bool dma);
   /// @brief PIOによるSCKの設定周波数。
   uint32_t BaudRate() const;
   /// @brief ハードウェアSPIの設定周波数。

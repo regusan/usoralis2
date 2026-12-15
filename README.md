@@ -10,27 +10,30 @@ Scanline2による走査線ラスタライズと属性増分補間を採用し�
 
 ## 描画API
 
-`PreparePipeline`でMeshのIndex・属性を検証し、リンク結果と必要な作業領域を事前計算する。`Draw`ではUniformを変更できるが、同じシェーダーとIndex・属性レイアウトを使用する。
+`PreparePipeline`でシェーダー間の属性と作業領域を決め、`BindMesh`でMeshのIndexと頂点入力を検証する。同じPipelineを複数のMeshで使える。色・深度・作業領域はアプリが用意し、レンダラーはクリアしない。
 
 ```cpp
-static std::array<std::byte, 8192> workspace;
-static usoralis::RenderContext context{workspace};
-static usoralis::Pipeline pipeline;
-static usoralis::DepthBuffer depth;
+using namespace usoralis;
 
-// 初期化時: meshとシェーダーの組み合わせをリンクする。
-if (usoralis::PreparePipeline(pipeline, mesh, vs, ps) !=
-    usoralis::DrawResult::Success)
+static std::array<FramebufferView::Pixel, FramebufferView::PixelCount> color;
+static std::array<uint16_t, FramebufferView::PixelCount> depth;
+static RenderStorage<8192, 16> scratch;
+static Pipeline pipeline;
+static MeshBinding binding;
+
+if (PreparePipeline(pipeline, vs, ps) != DrawResult::Success ||
+    BindMesh(binding, pipeline, mesh) != DrawResult::Success)
 {
-    // エラー処理
     return;
 }
 
-// 毎フレーム: 複数Drawで深度を共有する。
-depth.Clear();
-const auto result = usoralis::Draw(context, pipeline, vs, ps, target, &depth);
+auto context = scratch.Context();
+color.fill({});
+depth.fill(0xffffu);
+const DepthBufferView depthView{depth};
+const auto result = Draw(context, pipeline, binding, vs, ps, {color}, &depthView);
 ```
 
-Meshの頂点配列とIndexの寿命はPipelineを利用する間維持する。Indexや属性構成を変更したら再リンクが必要。作業領域不足はDrawResultで通知し、レンダラー内部でmallocを呼ばない。シェーダー自身とSDK内部の動的確保は別途検証が必要。
+頂点・Indexの実体はMeshBindingを利用する間保持する。構成を変更したら再バインドする。UniformはDrawごとに差し替え可能。同じ作業領域は逐次Drawで共有でき、並列Drawには別々の領域が必要。作業領域不足は`DrawResult::InsufficientWorkspace`を返す。
 
 ビルド方法は[BUILD.md](BUILD.md)を参照。

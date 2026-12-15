@@ -45,8 +45,9 @@ inline unsigned skippedCases = 0;
 constexpr unsigned SramWords = 16384;
 struct GraphicsStorage
 {
-  Framebuffer secondaryTarget;
-  DepthBuffer depthBuffer;
+  std::array<FramebufferView::Pixel, FramebufferView::PixelCount>
+      secondaryTarget;
+  std::array<uint16_t, FramebufferView::PixelCount> depthBuffer;
 };
 struct CpuStorage
 {
@@ -59,13 +60,13 @@ union BenchmarkStorage
 };
 inline BenchmarkStorage storage{.graphics = {}};
 
-inline Framebuffer& SecondaryTarget()
+inline FramebufferView SecondaryTarget()
 {
-  return storage.graphics.secondaryTarget;
+  return {storage.graphics.secondaryTarget};
 }
-inline DepthBuffer& BenchmarkDepth()
+inline DepthBufferView BenchmarkDepth()
 {
-  return storage.graphics.depthBuffer;
+  return {storage.graphics.depthBuffer};
 }
 inline bool stopRequested = false;
 bool PollBenchmarkCommands();
@@ -157,8 +158,8 @@ inline void PrintResults()
       static_cast<unsigned long>(systemHz), static_cast<unsigned long>(spiHz),
       static_cast<unsigned long>(flashHz),
       static_cast<unsigned long>(hardwareSpiHz),
-      static_cast<unsigned long>(qmiTiming), Framebuffer::Width,
-      Framebuffer::Height, fullMode ? "full" : "quick", skippedCases);
+      static_cast<unsigned long>(qmiTiming), FramebufferView::Width,
+      FramebufferView::Height, fullMode ? "full" : "quick", skippedCases);
   printf("BENCH_BEGIN,1,%u\n", static_cast<unsigned>(resultCount));
   if (droppedResults)
   {
@@ -178,9 +179,9 @@ inline void PrintResults()
 
 VertexCacheStats LastCacheStats();
 void RunCpuMemory();
-void RunDisplay(pico::Display& display, Framebuffer& target);
-void RunGraphics(pico::Display& display, Framebuffer& target);
-void DrawDemo(Framebuffer& target, float yaw, float pitch, float distance,
+void RunDisplay(pico::Display& display, FramebufferView target);
+void RunGraphics(pico::Display& display, FramebufferView target);
+void DrawDemo(FramebufferView target, float yaw, float pitch, float distance,
               float offsetX, int shader, int lod);
 
 }  // namespace usoralis::example::bench

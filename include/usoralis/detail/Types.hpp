@@ -9,8 +9,8 @@
 
 namespace usoralis
 {
-struct Framebuffer;
-struct DepthBuffer;
+struct FramebufferView;
+struct DepthBufferView;
 }  // namespace usoralis
 
 namespace usoralis::detail
@@ -79,8 +79,8 @@ struct RasterJob
   std::span<const Stream> varying;
   std::span<const uint16_t> indices;
   const void* uniform;
-  Framebuffer& target;
-  DepthBuffer* depth = nullptr;
+  const FramebufferView& target;
+  const DepthBufferView* depth = nullptr;
 };
 // VSの入出力インターフェースと専用頂点カーネルの入口。
 /// @brief 頂点シェーダーのインターフェースと実行入口。

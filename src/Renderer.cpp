@@ -41,21 +41,10 @@ size_t Find(std::span<const T> source, const detail::AttributeDesc& wanted,
 }
 }  // namespace
 
-DrawResult PreparePipeline(Pipeline& pipeline, const Mesh& mesh,
-                           BoundVertexShader vs, BoundPixelShader ps)
+DrawResult PreparePipeline(Pipeline& pipeline, BoundVertexShader vs,
+                           BoundPixelShader ps)
 {
   pipeline.ready_ = false;
-  if (mesh.indices.size() % TriangleSize)
-  {
-    return DrawResult::InvalidMesh;
-  }
-  for (auto i : mesh.indices)
-  {
-    if (i >= mesh.vertexCount)
-    {
-      return DrawResult::InvalidMesh;
-    }
-  }
   if (vs.shader.input.size() > MaxAttributes ||
       vs.shader.output.size() > MaxAttributes ||
       ps.shader.input.size() > MaxAttributes)
@@ -63,31 +52,11 @@ DrawResult PreparePipeline(Pipeline& pipeline, const Mesh& mesh,
     return DrawResult::InvalidAttribute;
   }
 
-  auto& input = pipeline.input_;
   auto& slots = pipeline.slots_;
-  auto streamDesc = [](const Stream& s) -> const detail::AttributeDesc&
-  {
-    return s.desc;
-  };
   auto desc = [](const detail::AttributeDesc& a) -> const detail::AttributeDesc&
   {
     return a;
   };
-  for (size_t i = 0; i < vs.shader.input.size(); ++i)
-  {
-    const auto Slot = Find(mesh.attributes, vs.shader.input[i], streamDesc);
-    if (Slot == mesh.attributes.size())
-    {
-      return DrawResult::InvalidAttribute;
-    }
-    input[i] = mesh.attributes[Slot];
-    if (input[i].count < mesh.vertexCount ||
-        (mesh.vertexCount && !input[i].data))
-    {
-      return DrawResult::InvalidMesh;
-    }
-  }
-
   const auto Position =
       Find(vs.shader.output, detail::DescribeField<Vec4>("clipPosition"), desc);
   if (Position == vs.shader.output.size())
@@ -134,7 +103,6 @@ DrawResult PreparePipeline(Pipeline& pipeline, const Mesh& mesh,
       return DrawResult::InvalidAttribute;
     }
   }
-  pipeline.indices_ = mesh.indices;
   pipeline.vertex_ = vs.shader;
   pipeline.pixel_ = ps.shader;
   pipeline.position_ = Position;
@@ -143,13 +111,62 @@ DrawResult PreparePipeline(Pipeline& pipeline, const Mesh& mesh,
   return DrawResult::Success;
 }
 
+DrawResult BindMesh(MeshBinding& binding, const Pipeline& pipeline,
+                    const Mesh& mesh)
+{
+  binding.ready_ = false;
+  if (!pipeline.ready_)
+  {
+    return DrawResult::InvalidAttribute;
+  }
+  if (mesh.indices.size() % TriangleSize)
+  {
+    return DrawResult::InvalidMesh;
+  }
+  for (auto i : mesh.indices)
+  {
+    if (i >= mesh.vertexCount)
+    {
+      return DrawResult::InvalidMesh;
+    }
+  }
+  auto streamDesc = [](const Stream& s) -> const detail::AttributeDesc&
+  {
+    return s.desc;
+  };
+  for (size_t i = 0; i < pipeline.vertex_.input.size(); ++i)
+  {
+    const auto Slot =
+        Find(mesh.attributes, pipeline.vertex_.input[i], streamDesc);
+    if (Slot == mesh.attributes.size())
+    {
+      return DrawResult::InvalidAttribute;
+    }
+    binding.input_[i] = mesh.attributes[Slot];
+    if (binding.input_[i].count < mesh.vertexCount ||
+        (mesh.vertexCount && !binding.input_[i].data))
+    {
+      return DrawResult::InvalidMesh;
+    }
+  }
+
+  binding.indices_ = mesh.indices;
+  binding.vertexInputs_ = pipeline.vertex_.input;
+  binding.ready_ = true;
+  return DrawResult::Success;
+}
+
 DrawResult Draw(RenderContext& context, const Pipeline& pipeline,
-                BoundVertexShader vs, BoundPixelShader ps, Framebuffer& target,
-                DepthBuffer* depth)
+                const MeshBinding& binding, BoundVertexShader vs,
+                BoundPixelShader ps, FramebufferView target,
+                const DepthBufferView* depth)
 {
   context.cacheStats = {};
   // 同じシェーダーのUniformのみ差し替え可能。
-  if (!pipeline.ready_ || pipeline.vertex_.execute != vs.shader.execute ||
+  if (!pipeline.ready_ || !binding.ready_ ||
+      binding.vertexInputs_.data() != pipeline.vertex_.input.data() ||
+      binding.vertexInputs_.size() != pipeline.vertex_.input.size() ||
+      pipeline.vertex_.execute != vs.shader.execute ||
       pipeline.pixel_.execute != ps.shader.execute)
   {
     return DrawResult::InvalidAttribute;
@@ -188,17 +205,17 @@ DrawResult Draw(RenderContext& context, const Pipeline& pipeline,
   tags.fill(0xffffffffu);
   constexpr uint16_t LocalIndices[] = {0, 1, 2};
   detail::VertexJob vertexJob{
-      std::span(pipeline.input_).first(pipeline.vertex_.input.size()),
+      std::span(binding.input_).first(pipeline.vertex_.input.size()),
       std::span(write).first(pipeline.vertex_.output.size()), 1, vs.uniform};
   const detail::RasterJob Raster{
       Clip,         std::span(varying).first(pipeline.pixel_.input.size()),
       LocalIndices, ps.uniform,
       target,       depth};
-  for (size_t t = 0; t < pipeline.indices_.size(); t += TriangleSize)
+  for (size_t t = 0; t < binding.indices_.size(); t += TriangleSize)
   {
     for (size_t v = 0; v < TriangleSize; ++v)
     {
-      const auto Index = pipeline.indices_[t + v];
+      const auto Index = binding.indices_[t + v];
       const size_t Slot = Index & (CacheSize - 1);
       if (tags[Slot] != Index)
       {
@@ -228,24 +245,4 @@ DrawResult Draw(RenderContext& context, const Pipeline& pipeline,
   return DrawResult::Success;
 }
 
-DrawResult Draw(RenderContext& context, const Mesh& mesh, BoundVertexShader vs,
-                BoundPixelShader ps, Framebuffer& target, DepthBuffer* depth)
-{
-  context.cacheStats = {};
-  Pipeline pipeline;
-  const auto Result = PreparePipeline(pipeline, mesh, vs, ps);
-  if (Result != DrawResult::Success)
-  {
-    return Result;
-  }
-  return Draw(context, pipeline, vs, ps, target, depth);
-}
-
-DrawResult Draw(const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps,
-                Framebuffer& target, DepthBuffer* depth)
-{
-  static std::array<std::byte, 8192> workspace;
-  static RenderContext context{workspace};
-  return Draw(context, mesh, vs, ps, target, depth);
-}
 }  // namespace usoralis

@@ -32,14 +32,14 @@ void RasterInitialKernel(const RasterJob& job)
       continue;
     }
     // 最小実装なので画面全体を走査する
-    for (int y = 0; y < Framebuffer::Height; ++y)
+    for (int y = 0; y < FramebufferView::Height; ++y)
     {
-      for (int x = 0; x < Framebuffer::Width; ++x)
+      for (int x = 0; x < FramebufferView::Width; ++x)
       {
         // ピクセル中心をNDC座標に変換する（画面のY軸は下向き）。
         const Vec2 Q{
-            2 * (static_cast<float>(x) + 0.5f) / Framebuffer::Width - 1,
-            1 - 2 * (static_cast<float>(y) + 0.5f) / Framebuffer::Height};
+            2 * (static_cast<float>(x) + 0.5f) / FramebufferView::Width - 1,
+            1 - 2 * (static_cast<float>(y) + 0.5f) / FramebufferView::Height};
         // 各対辺の面積比から画面空間の重心座標を求める。
         Vec4 b{Edge(p[1], p[2], Q) / Area, Edge(p[2], p[0], Q) / Area,
                Edge(p[0], p[1], Q) / Area, 0};
@@ -58,7 +58,7 @@ void RasterInitialKernel(const RasterJob& job)
                        0};
         }
         // PixelInを補間で生成し、PSを実行してRGBを書き込む。深度テストは未実装。
-        job.target.pixels[y * Framebuffer::Width + x] =
+        job.target.pixels[y * FramebufferView::Width + x] =
             Main(Interpolate(values, b, corrected), uniform);
       }
     }
@@ -147,8 +147,8 @@ void RasterThreeEdgeKernel(const RasterJob& job)
       }
       invW[i] = 1.0f / Clip.w;
       p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
-      screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
-                   (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
+      screen[i] = {(p[i].x + 1) * (FramebufferView::Width * 0.5f),
+                   (1 - p[i].y) * (FramebufferView::Height * 0.5f)};
       // 非有限座標は描画しない。
       if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
             screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
@@ -199,7 +199,7 @@ void RasterThreeEdgeKernel(const RasterJob& job)
                   Px = static_cast<float>(left) + 0.5f;
       float w0 = B0.dx * Px + B0.dy * Py + B0.base,
             w1 = B1.dx * Px + B1.dy * Py + B1.base;
-      auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
+      auto* dst = &job.target.pixels[y * FramebufferView::Width + left];
       for (int x = left; x < right; ++x)
       {
         shade(dst++, w0, w1);

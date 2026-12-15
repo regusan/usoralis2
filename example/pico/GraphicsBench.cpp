@@ -93,20 +93,22 @@ constexpr auto PerspectivePs = MakePixelShader<PerspectiveColor>();
 constexpr auto FourPs = MakePixelShader<FourColor>();
 constexpr auto EightPs = MakePixelShader<EightColor>();
 constexpr unsigned UniqueTriangles = 256;
-std::array<std::byte, 8192> renderWorkspace;
-RenderContext renderContext{renderWorkspace};
+RenderStorage<8192, 16> renderStorage;
+RenderContext renderContext = renderStorage.Context();
 Pipeline bunnyPipeline;
+MeshBinding bunnyBinding;
 const uint16_t* bunnyIndices = nullptr;
 int bunnyShader = -1;
 
 Vec2 ToNdc(float x, float y)
 {
-  return {2 * x / Framebuffer::Width - 1, 1 - 2 * y / Framebuffer::Height};
+  return {2 * x / FramebufferView::Width - 1,
+          1 - 2 * y / FramebufferView::Height};
 }
 
-void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
-                  int parameter, unsigned count, float width, float height,
-                  int shape, int shader)
+void TriangleCase(pico::Display& display, FramebufferView target,
+                  const char* name, int parameter, unsigned count, float width,
+                  float height, int shape, int shader)
 {
   if (!fullMode)
   {
@@ -141,12 +143,12 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
   uint64_t covered = 0;
   for (unsigned i = 0; i < Unique; ++i)
   {
-    float x = (i % Grid + 0.5f) * Framebuffer::Width / Grid;
-    float y = (i / Grid + 0.5f) * Framebuffer::Height / Grid;
+    float x = (i % Grid + 0.5f) * FramebufferView::Width / Grid;
+    float y = (i / Grid + 0.5f) * FramebufferView::Height / Grid;
     if (shape == 1)
     {
-      x = Framebuffer::Width * 0.5f;
-      y = Framebuffer::Height * 0.5f;
+      x = FramebufferView::Width * 0.5f;
+      y = FramebufferView::Height * 0.5f;
     }
     if (shape == 2)
     {
@@ -191,16 +193,17 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
       PixelUv(Pu), FourPs(Pu), EightPs(Pu)};
   const auto Vs = shader == 4 ? Vertex(Vu) : TriVs(Vu);
   Pipeline pipeline;
-  if (PreparePipeline(pipeline, mesh, Vs, shaders[shader]) !=
-      DrawResult::Success)
+  MeshBinding binding;
+  if (PreparePipeline(pipeline, Vs, shaders[shader]) != DrawResult::Success ||
+      BindMesh(binding, pipeline, mesh) != DrawResult::Success)
   {
     ++skippedCases;
     return;
   }
-  auto render = [&](Framebuffer& buffer)
+  auto render = [&](FramebufferView buffer)
   {
-    buffer.pixels.fill({10, 15, 24});
-    if (Draw(renderContext, pipeline, Vs, shaders[shader], buffer) !=
+    std::ranges::fill(buffer.pixels, Rgb565{10, 15, 24});
+    if (Draw(renderContext, pipeline, binding, Vs, shaders[shader], buffer) !=
         DrawResult::Success)
     {
       panic("triangle draw failed");
@@ -213,16 +216,16 @@ void TriangleCase(pico::Display& display, Framebuffer& target, const char* name,
   printf("BENCH_GEOMETRY,%s,%d,%u,%u,%llu\n", name, parameter, count,
          Unique * 3, static_cast<unsigned long long>(covered));
   draw();
-  display.Present(target);
+  display.Present(target.pixels);
   Measure(name, parameter, "triangles", count, draw, covered, Unique * 3, 1);
   bool swap = false;
   Measure(
       name, parameter, "frames", 1,
       [&]
       {
-        auto& buffer = swap ? SecondaryTarget() : target;
+        auto buffer = swap ? SecondaryTarget() : target;
         render(buffer);
-        display.Submit(buffer);
+        display.Submit(buffer.pixels);
         swap = !swap;
       },
       covered, Unique * 3, 1, 30, &display);
@@ -311,13 +314,14 @@ constexpr auto BunnyVertexPhongVs = MakeVertexShader<BunnyVertexLit<true>>();
 constexpr auto BunnyVertexPs = MakePixelShader<BunnyVertexColor>();
 
 template <size_t V, size_t I>
-void DrawBunny(Framebuffer& target, float angle, int shader,
+void DrawBunny(FramebufferView target, float angle, int shader,
                const glm::vec3 (&positions)[V], const glm::vec3 (&normals)[V],
                const uint16_t (&indices)[I], float pitch = 0,
                float distance = 3.6f, float offsetX = 0)
 {
-  target.pixels.fill({24, 32, 44});
-  BenchmarkDepth().Clear();
+  std::ranges::fill(target.pixels, Rgb565{24, 32, 44});
+  const auto depth = BenchmarkDepth();
+  std::ranges::fill(depth.values, uint16_t{0xffff});
   RenderBunnyScene(
       angle, positions, normals, indices,
       [&](const Mesh& mesh, BoundVertexShader vs, BoundPixelShader ps)
@@ -352,16 +356,21 @@ void DrawBunny(Framebuffer& target, float angle, int shader,
         // LOD・シェーダーの変更時だけIndexを検証して再リンクする。
         if (bunnyIndices != indices || bunnyShader != shader)
         {
-          if (PreparePipeline(bunnyPipeline, mesh, vs, ps) !=
-              DrawResult::Success)
+          if (bunnyShader != shader &&
+              PreparePipeline(bunnyPipeline, vs, ps) != DrawResult::Success)
           {
             panic("bunny pipeline link failed");
+          }
+          if (BindMesh(bunnyBinding, bunnyPipeline, mesh) !=
+              DrawResult::Success)
+          {
+            panic("bunny mesh link failed");
           }
           bunnyIndices = indices;
           bunnyShader = shader;
         }
-        if (Draw(renderContext, bunnyPipeline, vs, ps, target,
-                 &BenchmarkDepth()) != DrawResult::Success)
+        if (Draw(renderContext, bunnyPipeline, bunnyBinding, vs, ps, target,
+                 &depth) != DrawResult::Success)
         {
           panic("bunny draw failed");
         }
@@ -370,7 +379,7 @@ void DrawBunny(Framebuffer& target, float angle, int shader,
 }
 
 template <size_t V, size_t I>
-void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
+void BunnyCase(pico::Display& display, FramebufferView target, const char* name,
                int parameter, bool rotate, int shader,
                const glm::vec3 (&positions)[V], const glm::vec3 (&normals)[V],
                const uint16_t (&indices)[I])
@@ -393,13 +402,13 @@ void BunnyCase(pico::Display& display, Framebuffer& target, const char* name,
   bool swap = false;
   auto draw = [&](bool present)
   {
-    auto& buffer = present && swap ? SecondaryTarget() : target;
+    auto buffer = present && swap ? SecondaryTarget() : target;
     DrawBunny(buffer, rotate ? (frame % Cycle) * 10.0f : 0.0f, shader,
               positions, normals, indices);
     ++frame;
     if (present)
     {
-      display.Submit(buffer);
+      display.Submit(buffer.pixels);
       swap = !swap;
     }
   };
@@ -431,7 +440,7 @@ VertexCacheStats LastCacheStats()
   return renderContext.cacheStats;
 }
 
-void RunGraphics(pico::Display& display, Framebuffer& target)
+void RunGraphics(pico::Display& display, FramebufferView target)
 {
   for (int size : {4, 8, 16, 32, 64, 128, 240})
   {
@@ -483,7 +492,7 @@ void RunGraphics(pico::Display& display, Framebuffer& target)
   }
 }
 
-void DrawDemo(Framebuffer& target, float yaw, float pitch, float distance,
+void DrawDemo(FramebufferView target, float yaw, float pitch, float distance,
               float offsetX, int shader, int lod)
 {
   switch (lod)

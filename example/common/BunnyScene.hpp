@@ -86,8 +86,8 @@ void RenderBunnyScene(float angle, const glm::vec3 (&positions)[V],
                   glm::vec3(offsetX, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
   const auto Projection =
       glm::perspective(glm::radians(40.0f),
-                       static_cast<float>(Framebuffer::Width) /
-                           static_cast<float>(Framebuffer::Height),
+                       static_cast<float>(FramebufferView::Width) /
+                           static_cast<float>(FramebufferView::Height),
                        0.1f, 10.0f);
   const auto ModelView = View * Model;
   const auto NormalMatrix = glm::mat3(View * Rotation);

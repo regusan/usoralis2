@@ -24,8 +24,8 @@ void RasterBarycentricKernel(const RasterJob& job)
       invW[i] = 1.0f / Clip.w;
       ndcZ[i] = Clip.z * invW[i];
       p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
-      screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
-                   (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
+      screen[i] = {(p[i].x + 1) * (FramebufferView::Width * 0.5f),
+                   (1 - p[i].y) * (FramebufferView::Height * 0.5f)};
       // 非有限座
       if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
             screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
@@ -76,7 +76,7 @@ void RasterBarycentricKernel(const RasterJob& job)
                   Px = static_cast<float>(left) + 0.5f;
       float w0 = B0.dx * Px + B0.dy * Py + B0.base,
             w1 = B1.dx * Px + B1.dy * Py + B1.base;
-      auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
+      auto* dst = &job.target.pixels[y * FramebufferView::Width + left];
       for (int x = left; x < right; ++x)
       {
         shade(dst++, w0, w1);

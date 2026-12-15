@@ -28,7 +28,8 @@ Color FlatMain(const FlatIn& in, const PixelUniform&)
   return {uint8_t(in.id), 0, 0};
 }
 using Tri = std::array<Vec2, 3>;
-using Mask = std::array<uint8_t, Framebuffer::Width * Framebuffer::Height>;
+using Mask =
+    std::array<uint8_t, FramebufferView::Width * FramebufferView::Height>;
 /// @brief 整数走査のカバレッジを参照実装と比較する。
 void CheckCoverage()
 {
@@ -230,23 +231,24 @@ void Bench(const Scene& scene, const char* name,
       &RasterKernel<F>,
   };
   PixelUniform u{1};
-  Framebuffer target{};
+  std::array<FramebufferView::Pixel, FramebufferView::PixelCount>
+      targetPixels{};
+  const FramebufferView target{targetPixels};
   RasterJob job{pos, varying, indices, &u, target};
   auto verify = [&](const char* phase, auto run)
   {
-    std::array<Framebuffer, 3> outputs;
+    std::array<decltype(targetPixels), 3> outputs;
     for (int k = 0; k < 3; ++k)
     {
-      target.pixels.fill({0, 0, 0});
+      targetPixels.fill({0, 0, 0});
       run(k);
-      outputs[k] = target;
+      outputs[k] = targetPixels;
     }
     size_t pixels = 0, oldPixels = 0, oldMask = 0, oldRgb = 0, newRgb = 0,
            newMask = 0;
     for (size_t i = 0; i < target.pixels.size(); ++i)
     {
-      auto a = outputs[0].pixels[i], b = outputs[1].pixels[i],
-           c = outputs[2].pixels[i];
+      auto a = outputs[0][i], b = outputs[1][i], c = outputs[2][i];
       pixels += Drawn(c);
       oldPixels += Drawn(a);
       oldMask += Drawn(a) != Drawn(c);
@@ -274,11 +276,21 @@ void Bench(const Scene& scene, const char* name,
   // Draw全体は元のVertexMainを使い、3方式とも同一のMesh/Uniform/VSを使用。
   const VertexUniform Vu{0, 2};
   constexpr auto Pixel = MakePixelShader<F>();
+  RenderStorage<8192, 16> storage;
+  auto context = storage.Context();
   auto draw = [&](int k)
   {
     auto ps = Pixel(u);
     ps.shader.execute = Kernels[k];
-    Draw(mesh, Vertex(Vu), ps, target);
+    Pipeline pipeline;
+    MeshBinding binding;
+    const auto vs = Vertex(Vu);
+    if (PreparePipeline(pipeline, vs, ps) != DrawResult::Success ||
+        BindMesh(binding, pipeline, mesh) != DrawResult::Success ||
+        Draw(context, pipeline, binding, vs, ps, target) != DrawResult::Success)
+    {
+      std::abort();
+    }
     asm volatile("" : : "g"(&target) : "memory");
   };
   n = verify("draw", draw);

@@ -125,9 +125,9 @@ void Display::BeginFrame()
         static_cast<uint8_t>(last >> 8), static_cast<uint8_t>(last)};
   };
   Command(0x2a,
-          window(config.xOffset, config.xOffset + Framebuffer::Width - 1));
+          window(config.xOffset, config.xOffset + FramebufferView::Width - 1));
   Command(0x2b,
-          window(config.yOffset, config.yOffset + Framebuffer::Height - 1));
+          window(config.yOffset, config.yOffset + FramebufferView::Height - 1));
   Command(0x2c);
   gpio_put(config.dc, true);
   busy_wait_us_32(1);
@@ -135,7 +135,8 @@ void Display::BeginFrame()
   busy_wait_us_32(1);
 }
 
-void Display::Submit(const Framebuffer& target)
+void Display::Submit(
+    std::span<const Rgb565, FramebufferView::PixelCount> pixels)
 {
   Wait();
   BeginFrame();
@@ -152,10 +153,10 @@ void Display::Submit(const Framebuffer& target)
   channel_config_set_write_increment(&dmaConfig, false);
   channel_config_set_dreq(&dmaConfig, pio_get_dreq(pio, sm, true));
   pio_interrupt_clear(pio, sm);
-  pio_sm_put_blocking(pio, sm, target.pixels.size() * 16 - 1);
+  pio_sm_put_blocking(pio, sm, pixels.size() * 16 - 1);
   pio_sm_set_enabled(pio, sm, true);
-  dma_channel_configure(channel, &dmaConfig, &pio->txf[sm],
-                        target.pixels.data(), target.pixels.size(), true);
+  dma_channel_configure(channel, &dmaConfig, &pio->txf[sm], pixels.data(),
+                        pixels.size(), true);
   pending = true;
 }
 
@@ -180,18 +181,20 @@ void Display::Wait()
   pending = false;
 }
 
-void Display::Present(const Framebuffer& target)
+void Display::Present(
+    std::span<const Rgb565, FramebufferView::PixelCount> pixels)
 {
-  Submit(target);
+  Submit(pixels);
   Wait();
 }
 
-void Display::PresentSpi(const Framebuffer& target, bool dma)
+void Display::PresentSpi(
+    std::span<const Rgb565, FramebufferView::PixelCount> pixels, bool dma)
 {
   Wait();
   BeginFrame();
   spi_set_format(config.spi, 16, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
-  const auto* data = reinterpret_cast<const uint16_t*>(target.pixels.data());
+  const auto* data = reinterpret_cast<const uint16_t*>(pixels.data());
   if (dma)
   {
     auto dmaConfig = dma_channel_get_default_config(channel);
@@ -200,12 +203,12 @@ void Display::PresentSpi(const Framebuffer& target, bool dma)
     channel_config_set_write_increment(&dmaConfig, false);
     channel_config_set_dreq(&dmaConfig, spi_get_dreq(config.spi, true));
     dma_channel_configure(channel, &dmaConfig, &spi_get_hw(config.spi)->dr,
-                          data, target.pixels.size(), true);
+                          data, pixels.size(), true);
     dma_channel_wait_for_finish_blocking(channel);
   }
   else
   {
-    spi_write16_blocking(config.spi, data, target.pixels.size());
+    spi_write16_blocking(config.spi, data, pixels.size());
   }
   EndFrame();
   spi_set_format(config.spi, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
