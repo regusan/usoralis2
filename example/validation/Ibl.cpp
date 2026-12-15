@@ -79,15 +79,15 @@ struct Environment
     const Vec2 Texel =
         glm::clamp((uv * .5f + .5f) * static_cast<float>(FaceSize) - .5f,
                    Vec2{0}, Vec2{FaceSize - 1});
-    const int x = static_cast<int>(Texel.x), y = static_cast<int>(Texel.y);
-    const Vec2 T = Texel - Vec2{x, y};
-    const int X1 = std::min(x + 1, FaceSize - 1);
-    const int Y1 = std::min(y + 1, FaceSize - 1);
+    const int X = static_cast<int>(Texel.x), Y = static_cast<int>(Texel.y);
+    const Vec2 T = Texel - Vec2{X, Y};
+    const int X1 = std::min(X + 1, FaceSize - 1);
+    const int Y1 = std::min(Y + 1, FaceSize - 1);
     const auto& texels = faces[face];
     const Vec3 Top =
-        glm::mix(texels[y * FaceSize + x], texels[y * FaceSize + X1], T.x);
+        glm::mix(texels[Y * FaceSize + X], texels[Y * FaceSize + X1], T.x);
     const Vec3 Bottom =
-        glm::mix(texels[Y1 * FaceSize + x], texels[Y1 * FaceSize + X1], T.x);
+        glm::mix(texels[Y1 * FaceSize + X], texels[Y1 * FaceSize + X1], T.x);
     return glm::mix(Top, Bottom, T.y);
   }
 

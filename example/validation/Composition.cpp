@@ -83,9 +83,9 @@ bool Save(const char* path, const Image& pixels)
 {
   std::vector<example::Rgb8> image;
   image.reserve(pixels.size());
-  for (const Color p : pixels)
+  for (const Color P : pixels)
   {
-    image.push_back({p.r, p.g, p.b});
+    image.push_back({P.r, P.g, P.b});
   }
   return example::WriteBmp24(path, image, Width, Height).has_value();
 }
@@ -201,10 +201,10 @@ bool Transparency()
   int changed = 0;
   for (int i = 0; i < Pixels; ++i)
   {
-    const Color a = unsorted[i], b = sorted[i];
-    changed += a.r != b.r || a.g != b.g || a.b != b.b;
+    const Color A = unsorted[i], B = sorted[i];
+    changed += A.r != B.r || A.g != B.g || A.b != B.b;
     if (opaqueDepth[i] != 0xffff &&
-        (b.r != Obstacle.r || b.g != Obstacle.g || b.b != Obstacle.b))
+        (B.r != Obstacle.r || B.g != Obstacle.g || B.b != Obstacle.b))
     {
       return false;
     }

@@ -51,11 +51,11 @@ using Image = std::vector<Vec3>;
 
 Raster Vertex(const Input& in, const Camera& camera)
 {
-  const auto view = camera.view * Vec4(in.point, 1);
-  auto clip = camera.projection * view;
+  const auto View = camera.view * Vec4(in.point, 1);
+  auto clip = camera.projection * View;
   clip.x += clip.w * (2 * camera.jitter.x / Width);
   clip.y -= clip.w * (2 * camera.jitter.y / Height);
-  return {clip, Vec3(view), glm::mat3(camera.view) * in.normal, in.tint,
+  return {clip, Vec3(View), glm::mat3(camera.view) * in.normal, in.tint,
           in.mirror};
 }
 
@@ -73,11 +73,11 @@ struct Geometry
 
   void Quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 rgb, float m = 0)
   {
-    const auto normal = glm::normalize(glm::cross(b - a, c - a));
+    const auto Normal = glm::normalize(glm::cross(b - a, c - a));
     for (auto p : {a, b, c, d})
     {
       points[n] = p;
-      normals[n] = normal;
+      normals[n] = Normal;
       tints[n] = rgb;
       mirrors[n++] = m;
     }
@@ -89,39 +89,39 @@ struct Geometry
 
   void Box(Vec3 a, Vec3 b, Vec3 c)
   {
-    const Vec3 p[] = {{a.x, a.y, a.z}, {b.x, a.y, a.z}, {b.x, b.y, a.z},
+    const Vec3 P[] = {{a.x, a.y, a.z}, {b.x, a.y, a.z}, {b.x, b.y, a.z},
                       {a.x, b.y, a.z}, {a.x, a.y, b.z}, {b.x, a.y, b.z},
                       {b.x, b.y, b.z}, {a.x, b.y, b.z}};
-    Quad(p[0], p[3], p[2], p[1], c);
-    Quad(p[4], p[5], p[6], p[7], c);
-    Quad(p[3], p[7], p[6], p[2], c);
-    Quad(p[0], p[4], p[7], p[3], c);
-    Quad(p[1], p[2], p[6], p[5], c);
+    Quad(P[0], P[3], P[2], P[1], c);
+    Quad(P[4], P[5], P[6], P[7], c);
+    Quad(P[3], P[7], P[6], P[2], c);
+    Quad(P[0], P[4], P[7], P[3], c);
+    Quad(P[1], P[2], P[6], P[5], c);
   }
 };
 
 GBuffer Render(const Geometry& geometry, const Camera& camera)
 {
-  const Stream streams[] = {
+  const Stream Streams[] = {
       SoA("point", geometry.points), SoA("normal", geometry.normals),
       SoA("tint", geometry.tints), SoA("mirror", geometry.mirrors)};
-  const Mesh mesh{streams, std::span(geometry.indices).first(geometry.count),
+  const Mesh Mesh{Streams, std::span(geometry.indices).first(geometry.count),
                   geometry.n};
   auto vs = MakeVertexShader<Vertex>()(camera);
-  const Empty empty{};
-  auto ps = MakePixelShader<Pixel>()(empty);
+  const Empty Empty{};
+  auto ps = MakePixelShader<Pixel>()(Empty);
   Pipeline pipeline;
   MeshBinding binding;
   RenderStorage<8192, 16> storage;
   auto context = storage.Context();
   GBuffer result(Count);
   std::vector<uint16_t> depths(Count, 65535);
-  const DepthBufferView depth{depths, Width, Height, Width};
+  const DepthBufferView Depth{depths, Width, Height, Width};
   if (PreparePipeline(pipeline, vs, ps) != DrawResult::Success ||
-      BindMesh(binding, pipeline, mesh) != DrawResult::Success ||
+      BindMesh(binding, pipeline, Mesh) != DrawResult::Success ||
       Draw(context, pipeline, binding, vs, ps,
            BufferView<Material>{result, Width, Height, Width},
-           &depth) != DrawResult::Success)
+           &Depth) != DrawResult::Success)
   {
     throw std::runtime_error("G-buffer draw failed");
   }
@@ -130,9 +130,9 @@ GBuffer Render(const Geometry& geometry, const Camera& camera)
 
 Vec2 Project(Vec3 p, const Camera& camera)
 {
-  const auto clip = camera.projection * Vec4(p, 1);
-  return Vec2((clip.x / clip.w + 1) * Width / 2,
-              (1 - clip.y / clip.w) * Height / 2) +
+  const auto Clip = camera.projection * Vec4(p, 1);
+  return Vec2((Clip.x / Clip.w + 1) * Width / 2,
+              (1 - Clip.y / Clip.w) * Height / 2) +
          camera.jitter;
 }
 
@@ -149,8 +149,8 @@ const Material* Lookup(const GBuffer& buffer, Vec2 p)
 
 Vec3 Shade(const Material& m)
 {
-  const auto sun = glm::normalize(Vec3(-0.45f, 0.8f, 0.6f));
-  return m.albedo * (0.39f + 0.61f * std::max(0.0f, glm::dot(sun, m.facing)));
+  const auto Sun = glm::normalize(Vec3(-0.45f, 0.8f, 0.6f));
+  return m.albedo * (0.39f + 0.61f * std::max(0.0f, glm::dot(Sun, m.facing)));
 }
 
 Image Filter(const GBuffer& buffer, const Camera& camera, bool ao, bool ssr)
@@ -160,8 +160,8 @@ Image Filter(const GBuffer& buffer, const Camera& camera, bool ao, bool ssr)
   {
     for (int x = 0; x < Width; ++x)
     {
-      const size_t i = y * Width + x;
-      const auto& m = buffer[i];
+      const size_t I = y * Width + x;
+      const auto& m = buffer[I];
       if (m.position.z >= -0.01f)
       {
         continue;
@@ -172,66 +172,66 @@ Image Filter(const GBuffer& buffer, const Camera& camera, bool ao, bool ssr)
         float amount = 0;
         for (int j = 1; j <= 48; ++j)
         {
-          const float angle = j * 2.39996323f;
-          const float r = 25 * std::sqrt(j / 48.0f);
+          const float Angle = j * 2.39996323f;
+          const float R = 25 * std::sqrt(j / 48.0f);
           const auto* s =
               Lookup(buffer, Vec2(x + 0.5f, y + 0.5f) +
-                                 r * Vec2(std::cos(angle), std::sin(angle)));
+                                 R * Vec2(std::cos(Angle), std::sin(Angle)));
           if (!s)
           {
             continue;
           }
-          const auto delta = s->position - m.position;
-          const float distance = glm::length(delta);
-          if (distance > 0.015f && distance < 0.75f)
+          const auto Delta = s->position - m.position;
+          const float Distance = glm::length(Delta);
+          if (Distance > 0.015f && Distance < 0.75f)
           {
             amount +=
-                std::max(0.0f, glm::dot(m.facing, delta) / distance - 0.07f) *
-                (1 - distance / 0.75f);
+                std::max(0.0f, glm::dot(m.facing, Delta) / Distance - 0.07f) *
+                (1 - Distance / 0.75f);
           }
         }
         rgb *= 1 - std::min(0.63f, amount / 10.0f);
       }
       if (ssr && m.reflectivity > 0)
       {
-        const auto direction =
+        const auto Direction =
             glm::reflect(glm::normalize(m.position), m.facing);
         bool wasInFront = false;
         for (int j = 1; j <= 130; ++j)
         {
-          const auto probe =
-              m.position + 0.025f * m.facing + direction * (j * 0.035f);
-          if (probe.z > -0.1f)
+          const auto Probe =
+              m.position + 0.025f * m.facing + Direction * (j * 0.035f);
+          if (Probe.z > -0.1f)
           {
             break;
           }
-          const auto projected = Project(probe, camera);
-          if (projected.x < 0 || projected.x >= Width || projected.y < 0 ||
-              projected.y >= Height)
+          const auto Projected = Project(Probe, camera);
+          if (Projected.x < 0 || Projected.x >= Width || Projected.y < 0 ||
+              Projected.y >= Height)
           {
             break;
           }
-          const auto* hit = Lookup(buffer, projected);
+          const auto* hit = Lookup(buffer, Projected);
           if (!hit || hit->reflectivity > 0)
           {
             wasInFront = true;
             continue;
           }
-          const float gap = hit->position.z - probe.z;
-          if (wasInFront && gap >= 0 && gap < 0.15f)
+          const float Gap = hit->position.z - Probe.z;
+          if (wasInFront && Gap >= 0 && Gap < 0.15f)
           {
-            const float fade =
-                std::clamp(std::min({projected.x, Width - projected.x,
-                                     projected.y, Height - projected.y}) /
+            const float Fade =
+                std::clamp(std::min({Projected.x, Width - Projected.x,
+                                     Projected.y, Height - Projected.y}) /
                                21,
                            0.0f, 1.0f);
-            rgb = glm::mix(rgb, Shade(*hit), m.reflectivity * fade);
+            rgb = glm::mix(rgb, Shade(*hit), m.reflectivity * Fade);
             break;
           }
-          wasInFront = gap < 0;
+          wasInFront = Gap < 0;
         }
       }
-      result[i] = rgb;
+      result[I] = rgb;
     }
   }
   return result;
@@ -244,7 +244,7 @@ Image Reproject(const GBuffer& current, const GBuffer& previous,
                 size_t& rejected)
 {
   Image resolved = frame;
-  const auto previousFromCurrent =
+  const auto PreviousFromCurrent =
       previousCamera.view * glm::inverse(camera.view);
   for (size_t i = 0; i < Count; ++i)
   {
@@ -253,35 +253,35 @@ Image Reproject(const GBuffer& current, const GBuffer& previous,
     {
       continue;
     }
-    const auto pv = Vec3(previousFromCurrent * Vec4(m.position, 1));
-    if (pv.z >= -0.1f)
+    const auto Pv = Vec3(PreviousFromCurrent * Vec4(m.position, 1));
+    if (Pv.z >= -0.1f)
     {
       ++rejected;
       continue;
     }
-    const auto xy = Project(pv, previousCamera);
-    const auto* surface = Lookup(previous, xy);
-    if (!surface || std::abs(surface->position.z - pv.z) > 0.045f)
+    const auto Xy = Project(Pv, previousCamera);
+    const auto* surface = Lookup(previous, Xy);
+    if (!surface || std::abs(surface->position.z - Pv.z) > 0.045f)
     {
       ++rejected;
       continue;
     }
-    const int x = static_cast<int>(xy.x), y = static_cast<int>(xy.y);
+    const int X = static_cast<int>(Xy.x), Y = static_cast<int>(Xy.y);
     Vec3 low = frame[i], high = frame[i];
-    const int cx = static_cast<int>(i % Width),
-              cy = static_cast<int>(i / Width);
+    const int Cx = static_cast<int>(i % Width),
+              Cy = static_cast<int>(i / Width);
     for (int dy = -1; dy <= 1; ++dy)
     {
       for (int dx = -1; dx <= 1; ++dx)
       {
-        const int sx = std::clamp(cx + dx, 0, Width - 1);
-        const int sy = std::clamp(cy + dy, 0, Height - 1);
-        low = glm::min(low, frame[sy * Width + sx]);
-        high = glm::max(high, frame[sy * Width + sx]);
+        const int Sx = std::clamp(Cx + dx, 0, Width - 1);
+        const int Sy = std::clamp(Cy + dy, 0, Height - 1);
+        low = glm::min(low, frame[Sy * Width + Sx]);
+        high = glm::max(high, frame[Sy * Width + Sx]);
       }
     }
     resolved[i] =
-        glm::mix(frame[i], glm::clamp(history[y * Width + x], low, high), 0.8f);
+        glm::mix(frame[i], glm::clamp(history[Y * Width + X], low, high), 0.8f);
     ++accepted;
   }
   return resolved;
@@ -322,25 +322,25 @@ int main()
       glm::lookAt(Vec3(3.2f, 2.05f, 5.0f), Vec3(0, 0.65f, 0), Vec3(0, 1, 0)),
       glm::perspective(0.86f, float(Width) / Height, 0.1f, 20.0f),
       {0, 0}};
-  const auto geometryBuffer = Render(geometry, camera);
-  const auto base = Filter(geometryBuffer, camera, false, false);
-  Write("screen-base.ppm", base);
-  Write("screen-ssao.ppm", Filter(geometryBuffer, camera, true, false));
-  Write("screen-ssr.ppm", Filter(geometryBuffer, camera, true, true));
+  const auto GeometryBuffer = Render(geometry, camera);
+  const auto Base = Filter(GeometryBuffer, camera, false, false);
+  Write("screen-base.ppm", Base);
+  Write("screen-ssao.ppm", Filter(GeometryBuffer, camera, true, false));
+  Write("screen-ssr.ppm", Filter(GeometryBuffer, camera, true, true));
 
   // 同じ画素をサブピクセルジッターで再サンプルする静止カメラのTAA例。
   // 動きベクトル、移動物体、履歴の色クランプはこの例の対象外。
   Image history(Count, Vec3(0));
-  const Vec2 sequence[] = {{-.375f, -.125f}, {.125f, -.375f}, {-.125f, .375f},
+  const Vec2 Sequence[] = {{-.375f, -.125f}, {.125f, -.375f}, {-.125f, .375f},
                            {.375f, .125f},   {-.375f, .375f}, {.375f, -.375f},
                            {-.125f, -.125f}, {.125f, .125f}};
-  for (const auto jitter : sequence)
+  for (const auto Jitter : Sequence)
   {
-    camera.jitter = jitter;
-    const auto sample = Filter(Render(geometry, camera), camera, false, false);
+    camera.jitter = Jitter;
+    const auto Sample = Filter(Render(geometry, camera), camera, false, false);
     for (size_t i = 0; i < Count; ++i)
     {
-      history[i] += sample[i] / float(std::size(sequence));
+      history[i] += Sample[i] / float(std::size(Sequence));
     }
   }
   Write("screen-taa.ppm", history);
@@ -353,10 +353,10 @@ int main()
   size_t accepted = 0, rejected = 0;
   for (int frame = 0; frame < 24; ++frame)
   {
-    const Vec3 shift((frame - 23) * 0.012f, 0, 0);
-    camera.view = glm::lookAt(Vec3(3.2f, 2.05f, 5.0f) + shift,
-                              Vec3(0, 0.65f, 0) + shift, Vec3(0, 1, 0));
-    camera.jitter = sequence[frame % std::size(sequence)];
+    const Vec3 Shift((frame - 23) * 0.012f, 0, 0);
+    camera.view = glm::lookAt(Vec3(3.2f, 2.05f, 5.0f) + Shift,
+                              Vec3(0, 0.65f, 0) + Shift, Vec3(0, 1, 0));
+    camera.jitter = Sequence[frame % std::size(Sequence)];
     auto current = Render(geometry, camera);
     raw = Filter(current, camera, false, false);
     movingHistory = frame == 0

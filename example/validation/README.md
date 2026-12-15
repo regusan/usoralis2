@@ -16,6 +16,10 @@ ctest --test-dir build/validation --output-on-failure
 
 CTest では画像を `build/validation/output/<テスト名>/` に出力する。個別実行する場合は `build/validation/app_vertex_demo triangle` のように指定する。直接実行時の出力先はカレントディレクトリ。
 
+## 中庭デモ
+
+`courtyard` は、アーチ・柱・階段を置いた中庭を3時点で描き、`courtyard_0.bmp`、`courtyard_42.bmp`、`courtyard_84.bmp` を生成する。ライト、カメラ、中央の箱が動く。128×128のD16シャドウマップを2×2比較し、右上の90×70ミニマップは行間隔400の部分ビューに直接描く。レンダラー本体にはパス処理も合成も追加しない。光源パスではダミーのカラーバッファを渡す。
+
 ## 頂点処理
 
 | 実行ファイルと引数 | 出力 | 確かめること |

@@ -46,6 +46,7 @@ add_demo(depth_cutout_fallback DepthCutout.cpp)
 add_demo(screen_space ScreenSpace.cpp)
 add_demo(app_composition_demo Composition.cpp)
 add_demo(app_probes_demo Probes.cpp)
+add_demo(courtyard Courtyard.cpp)
 
 add_demo_test(ibl app_ibl_demo)
 add_demo_test(deferred app_deferred_demo)
@@ -57,6 +58,7 @@ add_demo_test(screen-space screen_space)
 add_demo_test(composition app_composition_demo)
 add_demo_test(probes-wireframe app_probes_demo wire)
 add_demo_test(probes-d16 app_probes_demo d16)
+add_demo_test(courtyard courtyard)
 
 option(USORALIS_VALIDATION_NATIVE_DEPTH
        "Validate the prepass with native discard and DepthState" OFF)
