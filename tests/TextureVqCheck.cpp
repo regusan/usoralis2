@@ -28,9 +28,9 @@ bool CheckAllTexels()
   {
     for (std::size_t j = 0; j < 4; ++j)
     {
-      const auto k = static_cast<std::uint8_t>(i + j * 41u);
-      indices[i][j] = k;
-      direct[i][j] = colors[k];
+      const auto K = static_cast<std::uint8_t>(i + j * 41u);
+      indices[i][j] = K;
+      direct[i][j] = colors[K];
     }
   }
   if (!ExpandVqDictionary<Rgb565>(indices, colors, expanded))
@@ -44,9 +44,9 @@ bool CheckAllTexels()
     ids[i] = static_cast<std::uint8_t>(255u - 17u * i);
   }
   constexpr std::size_t Side = 31;
-  const auto a = View::Create(Side, Side, ids, direct);
-  const auto b = View::Create(Side, Side, ids, expanded);
-  if (!a || !b)
+  const auto DirectView = View::Create(Side, Side, ids, direct);
+  const auto IndexedView = View::Create(Side, Side, ids, expanded);
+  if (!DirectView || !IndexedView)
   {
     return false;
   }
@@ -54,9 +54,10 @@ bool CheckAllTexels()
   {
     for (std::size_t x = 0; x < Side; ++x)
     {
-      const auto id = ids[(y >> 1) * 16 + (x >> 1)];
-      const auto expected = direct[id][(x & 1u) | ((y & 1u) << 1)].value;
-      if (a->Fetch(x, y).value != expected || b->Fetch(x, y).value != expected)
+      const auto Id = ids[(y >> 1) * 16 + (x >> 1)];
+      const auto Expected = direct[Id][(x & 1u) | ((y & 1u) << 1)].value;
+      if (DirectView->Fetch(x, y).value != Expected ||
+          IndexedView->Fetch(x, y).value != Expected)
       {
         return false;
       }
@@ -65,7 +66,8 @@ bool CheckAllTexels()
   return true;
 }
 
-/// @brief 最小形状、範囲外ID・色番号、容量不足と寸法のオーバーフローを検証する。
+/// @brief
+/// 最小形状、範囲外ID・色番号、容量不足と寸法のオーバーフローを検証する。
 constexpr bool CheckBoundaries()
 {
   constexpr Rgb565 Color{255, 0, 0};
@@ -87,20 +89,20 @@ constexpr bool CheckBoundaries()
   constexpr auto Max = std::numeric_limits<std::size_t>::max();
   constexpr std::uint8_t Ids[] = {0, 0};
   constexpr std::uint8_t BadId[] = {1};
-  const auto oneId = std::span(Ids).first(1);
-  const auto oneBlock = std::span(output).first(1);
-  const auto image = View::Create(1, 1, oneId, oneBlock);
+  const auto OneId = std::span(Ids).first(1);
+  const auto OneBlock = std::span(output).first(1);
+  const auto Image = View::Create(1, 1, OneId, OneBlock);
   std::array<Rgb565, 257> largePalette{};
   std::array<IndexBlock, 257> largeIndices{};
   std::array<Block, 257> largeDictionary{};
-  return image && image->Fetch(0, 0).value == Color.value &&
-         !View::Create(1, 1, BadId, oneBlock) &&
-         !View::Create(1, 1, oneId, {}) && !View::Create(1, 1, Ids, oneBlock) &&
-         !View::Create(3, 2, oneId, oneBlock) &&
-         !View::Create(0, 1, oneId, oneBlock) &&
-         !View::Create(1, 0, oneId, oneBlock) &&
-         !View::Create(Max, Max, oneId, oneBlock) &&
-         !View::Create(1, 1, oneId, largeDictionary) &&
+  return Image && Image->Fetch(0, 0).value == Color.value &&
+         !View::Create(1, 1, BadId, OneBlock) &&
+         !View::Create(1, 1, OneId, {}) && !View::Create(1, 1, Ids, OneBlock) &&
+         !View::Create(3, 2, OneId, OneBlock) &&
+         !View::Create(0, 1, OneId, OneBlock) &&
+         !View::Create(1, 0, OneId, OneBlock) &&
+         !View::Create(Max, Max, OneId, OneBlock) &&
+         !View::Create(1, 1, OneId, largeDictionary) &&
          !ExpandVqDictionary<Rgb565>(largeIndices, Palette, largeDictionary) &&
          !ExpandVqDictionary<Rgb565>(Valid, largePalette, output);
 }

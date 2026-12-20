@@ -30,30 +30,31 @@ class VqTextureView
     {
       return std::nullopt;
     }
-    const auto columns = width / 2 + width % 2;
-    const auto rows = height / 2 + height % 2;
-    if (blockIds.size() / columns != rows || blockIds.size() % columns != 0)
+    const auto Columns = width / 2 + width % 2;
+    const auto Rows = height / 2 + height % 2;
+    if (blockIds.size() / Columns != Rows || blockIds.size() % Columns != 0)
     {
       return std::nullopt;
     }
     if (dictionary.size() < 256)
     {
-      for (const auto id : blockIds)
+      for (const auto Id : blockIds)
       {
-        if (id >= dictionary.size())
+        if (Id >= dictionary.size())
         {
           return std::nullopt;
         }
       }
     }
-    return VqTextureView{columns, blockIds.data(), dictionary.data()};
+    return VqTextureView{Columns, blockIds.data(), dictionary.data()};
   }
 
-  /// @brief 有効範囲内の整数座標のテクセルを取得する。UV変換や境界処理は呼出側で行う。
+  /// @brief
+  /// 有効範囲内の整数座標のテクセルを取得する。UV変換や境界処理は呼出側で行う。
   [[nodiscard]] constexpr Texel Fetch(std::size_t x, std::size_t y) const
   {
-    const auto id = ids_[(y / 2) * columns_ + x / 2];
-    return dictionary_[id][(y % 2) * 2 + x % 2];
+    const auto Id = ids_[(y / 2) * columns_ + x / 2];
+    return dictionary_[Id][(y % 2) * 2 + x % 2];
   }
 
  private:
@@ -68,8 +69,10 @@ class VqTextureView
   const VqBlock<Texel>* dictionary_;
 };
 
-/// @brief 各パターン内の4色番号をパレットから解決する。失敗時は出力を変更しない。
-/// @note 入出力は重ねないこと。成功時は先頭のindexed.size()要素だけを書き換える。
+/// @brief
+/// 各パターン内の4色番号をパレットから解決する。失敗時は出力を変更しない。
+/// @note
+/// 入出力は重ねないこと。成功時は先頭のindexed.size()要素だけを書き換える。
 template <class Texel>
 [[nodiscard]] constexpr bool ExpandVqDictionary(
     std::span<const VqBlock<std::uint8_t>> indexed,
@@ -82,11 +85,11 @@ template <class Texel>
   }
   if (palette.size() < 256)
   {
-    for (const auto& block : indexed)
+    for (const auto& Block : indexed)
     {
-      for (const auto index : block)
+      for (const auto Index : Block)
       {
-        if (index >= palette.size())
+        if (Index >= palette.size())
         {
           return false;
         }
