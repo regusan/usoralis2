@@ -69,6 +69,8 @@ add_pico_sample(usoralis-pico-courtyard Courtyard.cpp ../samples/courtyard/Geome
     ../samples/courtyard/OffshorePlatforms.cpp ../samples/courtyard/CargoMachinery.cpp
     ../samples/courtyard/Outposts.cpp ../samples/courtyard/StructureSurface.cpp
     ../samples/courtyard/OutpostSurface.cpp ../samples/courtyard/WaterSurface.cpp)
+add_pico_sample(usoralis-pico-octopus Octopus.cpp ../samples/octopus/Octopus.cpp
+    ../samples/octopus/OctopusMesh.cpp ../samples/octopus/OctopusMotion.cpp)
 add_pico_sample(usoralis-pico-ibl Ibl.cpp ../samples/ibl/IblAssets.cpp)
 add_pico_sample(usoralis-pico-decal Composition.cpp)
 target_compile_definitions(usoralis-pico-decal PRIVATE SAMPLE_COMPOSITION_DECAL)

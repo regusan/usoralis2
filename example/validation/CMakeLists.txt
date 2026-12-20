@@ -65,6 +65,12 @@ target_sources(courtyard PRIVATE ../samples/courtyard/Geometry.cpp
     ../samples/courtyard/Outposts.cpp ../samples/courtyard/StructureSurface.cpp
     ../samples/courtyard/OutpostSurface.cpp ../samples/courtyard/WaterSurface.cpp)
 
+add_demo(octopus Octopus.cpp)
+target_sources(octopus PRIVATE ../samples/octopus/Octopus.cpp
+    ../samples/octopus/OctopusMesh.cpp ../samples/octopus/OctopusMotion.cpp)
+add_demo_test(octopus octopus)
+add_demo_test(octopus-pico-profile octopus --pico)
+
 add_demo_test(ibl app_ibl_demo)
 add_demo_test(deferred app_deferred_demo)
 add_demo_test(hiz hiz)

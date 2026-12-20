@@ -24,6 +24,7 @@
 | --- | --- | --- |
 | `mesh/`・`bunny/` | 基本メッシュとBunnyのシェーダー、メッシュ束縛、描画 | `../bmp/main.cpp`・`../bmp/Bunny.cpp` |
 | `vertex/`・`probes/` | テクスチャの補間、頂点圧縮、ボーン描画、ワイヤーフレーム・D16の挙動 | `Vertex.cpp`・`Probes.cpp` |
+| `octopus/` | 8本の腕が滑らかに曲がるタコ。1頂点につき隣接2骨の重みで位置と法線を変形 | `Octopus.cpp` |
 | `layout/`・`courtyard/` | ストライド付きミニマップ、シャドウ、ポータル、それらを使う海上搬送基地 | `Layout.cpp`・`Courtyard.cpp` |
 | `composition/`・`deferred/` | デカール・半透明合成、G-buffer・ID・選択表示 | `Composition.cpp`・`Deferred.cpp` |
 | `hiz/`・`tile/`・`tile_deferred/` | 深度階層、タイル振り分け、可視IDの確定と着色 | `HiZ.cpp`・`Tile.cpp`・`TileDeferred.cpp` |
@@ -69,6 +70,7 @@ Pico 2の単コア実行に限り、隣接するscratchバンクを合わせた8
 | `triangle`・`mesh` | 単一のRGB565で三角形、UVとライティングの切り替え |
 | `bunny` | LOD3（1,024三角形）を3方向から描画 |
 | `texture`・`packed`・`arm` | 矢印テクスチャの透視補正と線形補間を交互表示、圧縮頂点とfloatの交互表示、3ボーンのロボットアーム |
+| `octopus` | 33骨で泳ぐタコを240×240のRGB565＋D16に直接描画。ホストと同じアニメーション |
 | `wire`・`d16`・`minimap` | 画素距離の線、深度の量子化、stride付きの部分ビュー |
 | `shadow`・`portal` | 64×64シャドウマップ、別の画面をD16で合成 |
 | `depth-cutout`・`hiz` | `discard`／`DepthState` で同じ色面を2パスに再利用、8×8画素単位のHi-Z |
