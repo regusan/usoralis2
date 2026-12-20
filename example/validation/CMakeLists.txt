@@ -74,6 +74,7 @@ add_demo_test(composition app_composition_demo)
 add_demo_test(probes-wireframe app_probes_demo wire)
 add_demo_test(probes-d16 app_probes_demo d16)
 add_demo_test(courtyard courtyard)
+add_demo_test(courtyard-pico-profile courtyard --pico)
 
 option(USORALIS_VALIDATION_NATIVE_DEPTH
        "Validate the prepass with native discard and DepthState" OFF)

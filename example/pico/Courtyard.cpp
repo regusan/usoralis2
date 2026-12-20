@@ -24,11 +24,11 @@ int main()
   const BufferView Inset{
       std::span{pixels}.subspan(InsetTop * LcdWidth + InsetLeft), InsetSide,
       InsetSide, LcdWidth};
-  const auto Actor = ActorPosition(Time);
+  const auto Cart = CartPosition(Time);
   DrawSky(Target);
   depth.fill(0xffffu);
   shadowDepth.fill(0xffffu);
-  BuildCourt(geometry, Actor);
+  BuildCourt(geometry, Cart, Time);
   const auto World = geometry.Streams();
   if (geometry.full ||
       !RenderCourt(context, geometry.View(World), Time, Target,
@@ -38,7 +38,7 @@ int main()
   {
     return 1;
   }
-  BuildMap(geometry, Actor);
+  BuildMap(geometry, Cart);
   const auto Map = geometry.Streams();
   if (geometry.full || !RenderMap(context, geometry.View(Map), Inset))
   {

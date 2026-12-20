@@ -75,7 +75,7 @@ Pico 2の単コア実行に限り、隣接するscratchバンクを合わせた8
 | `tile`・`tile-deferred` | 16×16のタイルを再利用し、RGB565は16行分ずつ作って送信 |
 | `deferred` | 4バイトのG-bufferとD16。照明後はRGB565を1行ずつ出力 |
 | `decal`・`transparency` | D16からデカールを投影、半透明は16行ずつ処理 |
-| `ibl`・`courtyard` | [スタジオ照明](ibl/README.md)の拡散はAmbient Cube、鏡面だけキューブを参照。中庭は96×96シャドウマップと60×60ミニマップの静止画 |
+| `ibl`・`courtyard` | [スタジオ照明](ibl/README.md)の拡散はAmbient Cube、鏡面だけキューブを参照。中庭を改装したロボット搬入ヤードは96×96シャドウと60×60ミニマップの静止画 |
 | `screen-space` | 128×128でSSAO・SSR・移動カメラTAAを検証し、240×240へ拡大して順番に表示 |
 
 通常の240×240ターゲットはRGB565・D16それぞれ112.5 KiBで、必要な面だけサンプル側が確保する。

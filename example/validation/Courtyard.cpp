@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "../samples/courtyard/Geometry.hpp"
 #include "BmpWriter.hpp"
@@ -11,16 +12,9 @@
 namespace
 {
 using namespace usoralis;
-constexpr int Width = 400;
-constexpr int Height = 256;
-constexpr int MapWidth = 90;
-constexpr int MapHeight = 70;
-constexpr int MapSize = 128;
-constexpr int InsetX = Width - MapWidth - 10;
-constexpr int InsetY = 10;
-constexpr int InsetOffset = InsetY * Width + InsetX;
 /// @brief BMPの作成はホスト側だけで行う。
-void Save(const char* name, std::span<const Rgb565> pixels)
+void Save(const char* name, std::span<const Rgb565> pixels, int width,
+          int height)
 {
   std::vector<usoralis::example::Rgb8> out;
   out.reserve(pixels.size());
@@ -31,19 +25,25 @@ void Save(const char* name, std::span<const Rgb565> pixels)
          static_cast<uint8_t>(((Pixel.value >> 5) & 63u) * 255u / 63u),
          static_cast<uint8_t>((Pixel.value & 31u) * 255u / 31u)});
   }
-  if (!usoralis::example::WriteBmp24(name, out, Width, Height))
+  if (!usoralis::example::WriteBmp24(name, out, width, height))
   {
     std::cerr << "BMPを保存できない: " << name << '\n';
     std::exit(EXIT_FAILURE);
   }
 }
 
-}  // namespace
-
-/// @brief 3つの時刻でカメラと人物・光源を動かす。
-int main()
+/// @brief Host標準とPico 2相当の解像度で、影と平面図まで描画する。
+template <bool PicoProfile>
+int RenderFrames()
 {
   using namespace samples::courtyard;
+  constexpr int Width = PicoProfile ? 240 : 400;
+  constexpr int Height = PicoProfile ? 240 : 256;
+  constexpr int MapWidth = PicoProfile ? 60 : 90;
+  constexpr int MapHeight = PicoProfile ? 60 : 70;
+  constexpr int MapSize = PicoProfile ? 96 : 128;
+  constexpr int Margin = PicoProfile ? 8 : 10;
+  constexpr int InsetOffset = Margin * Width + (Width - MapWidth - Margin);
   static Geometry world;
   static std::array<Rgb565, Width * Height> colorPixels;
   static std::array<uint16_t, Width * Height> eyeDepth;
@@ -60,11 +60,11 @@ int main()
   constexpr std::array Times{0.0f, 0.42f, 0.84f};
   for (const float Time : Times)
   {
-    const auto Actor = ActorPosition(Time);
+    const auto Cart = CartPosition(Time);
     DrawSky(Frame);
     eyeDepth.fill(0xffffu);
     lightDepth.fill(0xffffu);
-    BuildCourt(world, Actor);
+    BuildCourt(world, Cart, Time);
     const auto WorldStreams = world.Streams();
     const Mesh Scene = world.View(WorldStreams);
     const auto TriangleCount = Scene.indices.size() / 3;
@@ -82,17 +82,45 @@ int main()
       std::cerr << "中庭に有効な描画画素がない\n";
       return EXIT_FAILURE;
     }
-    BuildMap(world, Actor);
+    if (std::count_if(lightDepth.begin(), lightDepth.end(),
+                      [](uint16_t z)
+                      {
+                        return z != 0xffffu;
+                      }) < 100)
+    {
+      std::cerr << "ライトの深度面に有効な画素がない\n";
+      return EXIT_FAILURE;
+    }
+    const Rgb565 Neighbor = colorPixels[InsetOffset - 1];
+    BuildMap(world, Cart);
     const auto MapStreams = world.Streams();
-    if (world.full || !RenderMap(context, world.View(MapStreams), Inset))
+    if (world.full || !RenderMap(context, world.View(MapStreams), Inset) ||
+        colorPixels[InsetOffset].value != Rgb565{0xe1, 0xc6, 0xa1}.value ||
+        colorPixels[InsetOffset - 1].value != Neighbor.value)
     {
       return EXIT_FAILURE;
     }
     const std::string Name =
-        "courtyard_" + std::to_string(static_cast<int>(Time * 100 + 0.5f)) +
-        ".bmp";
-    Save(Name.c_str(), colorPixels);
+        (PicoProfile ? "courtyard_pico_" : "courtyard_") +
+        std::to_string(static_cast<int>(Time * 100 + 0.5f)) + ".bmp";
+    Save(Name.c_str(), colorPixels, Width, Height);
     std::cout << Name << ": " << TriangleCount << " triangles\n";
   }
   return EXIT_SUCCESS;
+}
+
+}  // namespace
+
+/// @brief --picoでPico 2設定の出力もホスト上で再現する。
+int main(int argc, char** argv)
+{
+  if (argc == 1)
+  {
+    return RenderFrames<false>();
+  }
+  if (argc == 2 && std::string_view{argv[1]} == "--pico")
+  {
+    return RenderFrames<true>();
+  }
+  return EXIT_FAILURE;
 }

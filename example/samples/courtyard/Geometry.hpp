@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <limits>
 #include <usoralis/Renderer.hpp>
 
 namespace samples::courtyard
@@ -11,6 +12,8 @@ struct Geometry
 {
   static constexpr size_t MaxVertices = 4096;
   static constexpr size_t MaxIndices = 6144;
+  static_assert(MaxVertices - 1 <= std::numeric_limits<uint16_t>::max());
+  static_assert(MaxIndices / 6 * 4 <= MaxVertices);
   Vec3 positions[MaxVertices];
   Vec3 normals[MaxVertices];
   uint32_t albedos[MaxVertices];
@@ -27,7 +30,7 @@ struct Geometry
 };
 
 /// @brief 中庭の資材を、呼び出し側が所有する配列へ構築する。
-void BuildCourt(Geometry& world, Vec3 actor);
+void BuildCourt(Geometry& world, Vec3 cart, float time);
 /// @brief 平面図の資材を、呼び出し側が所有する配列へ構築する。
-void BuildMap(Geometry& map, Vec3 actor);
+void BuildMap(Geometry& map, Vec3 cart);
 }  // namespace samples::courtyard

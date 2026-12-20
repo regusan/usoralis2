@@ -8,8 +8,8 @@
 namespace samples::courtyard
 {
 using namespace usoralis;
-inline constexpr uint32_t Ground = 0x9a8d7d;
-inline constexpr uint32_t Walk = 0xbbac95;
+inline constexpr uint32_t Ground = 0x788082;
+inline constexpr uint32_t Walk = 0xa3a49a;
 /// @brief アプリが組み立てる頂点と面情報。
 struct VertexIn
 {
@@ -161,10 +161,10 @@ inline constexpr auto Lit = MakePixelShader<CourtyardPixel<Pixel>>();
 template <class Pixel>
 inline constexpr auto FlatMap = MakePixelShader<MapPixel<Pixel>>();
 
-/// @brief アニメーションの時刻における人物位置。
-inline Vec3 ActorPosition(float time)
+/// @brief 積み込みセルへ入る台車の位置。
+inline Vec3 CartPosition(float time)
 {
-  return {-0.64f + 1.15f * time, 0, 1.05f - 2.2f * time};
+  return {1.05f, 0, 1.74f - 2.17f * time};
 }
 
 /// @brief 呼び出し側のフレームの幅とストライドに沿って空を描く。
@@ -191,12 +191,12 @@ bool RenderCourt(RenderContext& context, const Mesh& scene, float time,
   constexpr ConstantUniform Black{{0, 0, 0}};
   Pipeline shadowPipeline, litPipeline;
   MeshBinding binding;
-  const Vec3 Eye{0.7f - 2.3f * time, 4.15f, 7.85f};
+  const Vec3 Eye{1.55f - 2.05f * time, 3.31f, 6.38f};
   const Vec3 Light{-5.75f + 8.5f * time, 7.2f, 2.7f - 6.0f * time};
   const VertexUniform Camera{
-      glm::perspectiveRH_NO(glm::radians(57.0f),
+      glm::perspectiveRH_NO(glm::radians(54.0f),
                             float(frame.width) / frame.height, 0.12f, 32.0f) *
-      glm::lookAtRH(Eye, Vec3{0, 1.15f, -1.5f}, Vec3{0, 1, 0})};
+      glm::lookAtRH(Eye, Vec3{0.08f, 1.37f, -1.15f}, Vec3{0, 1, 0})};
   const VertexUniform ShadowView{
       glm::orthoRH_NO(-10.0f, 10.0f, -10.0f, 10.0f, 0.1f, 30.0f) *
       glm::lookAtRH(Light, Vec3{0, 0, -0.5f}, Vec3{0, 1, 0})};
