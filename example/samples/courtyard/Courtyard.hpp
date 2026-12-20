@@ -340,8 +340,15 @@ bool RenderMap(RenderContext& context, const Mesh& mesh,
   const DepthBufferView Depth{depthPixels, Width, Height,
                               static_cast<size_t>(Width)};
   constexpr Empty MapUniform{};
+  // 基地の範囲を切らずに収め、余る方向だけ画角を広げる。
+  constexpr float SiteHalfWidth = 12.4f, SiteHalfDepth = 8.6f;
+  const float HalfWorldPerPixel =
+      std::max(SiteHalfWidth / Width, SiteHalfDepth / Height);
+  const float HalfWidth = Width * HalfWorldPerPixel;
+  const float HalfDepth = Height * HalfWorldPerPixel;
   const VertexUniform Overhead{
-      glm::orthoRH_NO(-12.4f, 12.4f, -8.6f, 8.6f, 0.1f, 26.0f) *
+      glm::orthoRH_NO(-HalfWidth, HalfWidth, -HalfDepth, HalfDepth, 0.1f,
+                      26.0f) *
       glm::lookAtRH(Vec3{-.30f, 20, -.70f}, Vec3{-.30f, 0, -.70f},
                     Vec3{0, 0, -1})};
   Pipeline pipeline;
