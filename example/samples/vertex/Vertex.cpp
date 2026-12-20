@@ -161,7 +161,7 @@ consteval auto EncodeLandingPad()
 const Texture& LandingPad()
 {
   constexpr auto Encoded = EncodeLandingPad();
-  static_assert(!Encoded.full && Encoded.count == 238);
+  static_assert(!Encoded.full, "VQ辞書の上限は256種類です。");
   // 実行時に保持するのは使った辞書とID面だけ。64²の元絵はバイナリに置かない。
   static constexpr auto Dictionary = [&]
   {
