@@ -5,79 +5,51 @@ namespace samples::ibl
 {
 namespace
 {
-/// @brief HDRのスタジオ環境。暖色窓、寒色パネル、床をアセットなしで作る。
-Vec3 Studio(Vec3 d)
-{
-  const float Sky = std::clamp(d.y * 2 + .15f, 0.0f, 1.0f);
-  const Vec3 WarmDirection = glm::normalize(Vec3{-.56f, .48f, -.68f});
-  const Vec3 CoolDirection = glm::normalize(Vec3{.65f, .28f, -.68f});
-  const float Warm = std::max(glm::dot(WarmDirection, d), 0.0f);
-  const float Cool = std::max(glm::dot(CoolDirection, d), 0.0f);
-  return glm::mix(Vec3{.025f, .036f, .057f}, Vec3{.21f, .34f, .56f}, Sky) +
-         Vec3{7.0f, 4.2f, 1.55f} * std::pow(Warm, 100.0f) +
-         Vec3{.6f, 2.0f, 4.6f} * std::pow(Cool, 45.0f);
-}
+#include "StudioProbe.inc"
 
+constexpr std::array<int, Levels> Sizes{32, 16, 8, 4, 2};
+constexpr std::array<int, Levels> Offsets = []
+{
+  std::array<int, Levels> offsets{};
+  for (int i = 1; i < Levels; ++i)
+  {
+    offsets[i] = offsets[i - 1] + 6 * (Sizes[i - 1] + 2) * (Sizes[i - 1] + 2);
+  }
+  return offsets;
+}();
+static_assert(sizeof(Specular) ==
+              3 * (Offsets.back() +
+                   6 * (Sizes.back() + 2) * (Sizes.back() + 2)));
+
+/// @brief 0〜6の線形HDR値を格納した8ビットRGBを復号する。
+Vec3 ReadRadiance(int index)
+{
+  const auto* s = Specular + 3 * index;
+  return Vec3{s[0], s[1], s[2]} * (6.0f / 255.0f);
+}
 }  // namespace
 
-template <int FaceSize>
-void EnvironmentMap<FaceSize>::Bake()
-{
-  constexpr int Samples = FaceSize == 16 ? 96 : 384;
-  constexpr float GoldenAngle = 2.39996323f;
-  for (int face = 0; face < 6; ++face)
-  {
-    for (int y = 0; y < FaceSize; ++y)
-    {
-      for (int x = 0; x < FaceSize; ++x)
-      {
-        const Vec2 Uv = 2.0f * (Vec2{x, y} + .5f) / float(FaceSize) - 1.0f;
-        maps[0][face][y * FaceSize + x] = Studio(FaceDirection(face, Uv));
-      }
-    }
-  }
-  for (int face = 0; face < 6; ++face)
-  {
-    for (int y = 0; y < FaceSize; ++y)
-    {
-      for (int x = 0; x < FaceSize; ++x)
-      {
-        const Vec2 Uv = 2.0f * (Vec2{x, y} + .5f) / float(FaceSize) - 1.0f;
-        const Vec3 N = FaceDirection(face, Uv);
-        const Vec3 T = glm::normalize(glm::cross(
-            std::abs(N.y) > .95f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, N));
-        const Vec3 B = glm::cross(N, T);
-        std::array<Vec3, Levels> sums{};
-        sums.fill(Vec3{0});
-        Vec3 diffuse{0};
-        for (int i = 0; i < Samples; ++i)
-        {
-          const float U = (i + .5f) / Samples;
-          const float Phi = i * GoldenAngle;
-          const Vec3 Radial = std::cos(Phi) * T + std::sin(Phi) * B;
-          // コサイン重み付き半球。平均入射光として扱い、簡易Lambertに使う。
-          diffuse +=
-              Sample(maps[0], std::sqrt(1 - U) * N + std::sqrt(U) * Radial);
-          for (int level = 1; level < Levels; ++level)
-          {
-            const float R = float(level) / (Levels - 1);
-            const float Z = 1 - U * R * R * .9f;
-            sums[level] +=
-                Sample(maps[0], Z * N + std::sqrt(1 - Z * Z) * Radial);
-          }
-        }
-        irradiance[face][y * FaceSize + x] = diffuse / float(Samples);
-        for (int level = 1; level < Levels; ++level)
-        {
-          maps[level][face][y * FaceSize + x] = sums[level] / float(Samples);
-        }
-      }
-    }
-  }
-}
+const std::array<Vec3, 6> AmbientCube{Ambient[0], Ambient[1], Ambient[2],
+                                      Ambient[3], Ambient[4], Ambient[5]};
 
-template void EnvironmentMap<32>::Bake();
-template void EnvironmentMap<16>::Bake();
+Vec3 Reflection(Vec3 direction, int level)
+{
+  level = std::clamp(level, 0, Levels - 1);
+  const int size = Sizes[level];
+  const auto [face, uv] = FaceAddress(direction);
+  // 外周1 texelも隣接面方向からベイク済み。粗い段でもエッジで値を固定しない。
+  const int stride = size + 2;
+  const int offset = Offsets[level] + face * stride * stride;
+  const Vec2 texel =
+      (glm::clamp(uv, Vec2{-1}, Vec2{1}) * .5f + .5f) * float(size) + .5f;
+  const int x = static_cast<int>(texel.x), y = static_cast<int>(texel.y);
+  const Vec2 t = texel - Vec2{x, y};
+  const int p = offset + y * stride + x;
+  const auto top = glm::mix(ReadRadiance(p), ReadRadiance(p + 1), t.x);
+  const auto bottom =
+      glm::mix(ReadRadiance(p + stride), ReadRadiance(p + stride + 1), t.x);
+  return glm::mix(top, bottom, t.y);
+}
 
 void SphereGeometry::Build()
 {
