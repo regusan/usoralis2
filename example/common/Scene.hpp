@@ -7,22 +7,8 @@ namespace usoralis::example
 {
 
 // ---- ユーザーが定義するシェーダー ----
-// ライブラリに登録していないユーザー独自のUV型。
-/// @brief サンプル用のユーザー定義UV型。
-struct Uv
-{
-  float x, y;
-};
-/// @brief UVを成分ごとに加算する。
-inline Uv operator+(Uv a, Uv b)
-{
-  return {a.x + b.x, a.y + b.y};
-}
-/// @brief UVにスカラーを乗算する。
-inline Uv operator*(Uv a, float b)
-{
-  return {a.x * b, a.y * b};
-}
+/// @brief サンプルで使うGLMのUV座標。
+using Uv = glm::vec2;
 
 /// @brief サンプル頂点シェーダーの入力。
 struct VertexIn

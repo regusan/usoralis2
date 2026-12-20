@@ -26,25 +26,39 @@ int main()
   const VertexUniform VsUniform{0, 2};
   const PixelUniform PsUniform{1};
 
+  static RenderStorage<8192, 16> storage;
+  auto context = storage.Context();
+
+  constexpr int Width = 320, Height = 240;
   // 実行時に同じ型のMesh/BoundShaderを切り替える
   const char* paths[] = {"mesh_a_uv.bmp", "mesh_a_lit.bmp", "mesh_b_lit.bmp"};
   for (int i = 0; i < 3; ++i)
   {
     const Mesh& mesh = i == 2 ? MeshB : MeshA;
     auto pixel = i == 0 ? PixelUv(PsUniform) : PixelLit(PsUniform);
-    Framebuffer target;
-    Draw(mesh, Vertex(VsUniform), pixel, target);
+    std::array<Color, Width * Height> targetPixels{};
+    const BufferView Target{targetPixels, Width, Height, Width};
+    Pipeline pipeline;
+    MeshBinding binding;
+    const auto Vs = Vertex(VsUniform);
+    if (PreparePipeline(pipeline, Vs, pixel) != DrawResult::Success ||
+        BindMesh(binding, pipeline, mesh) != DrawResult::Success ||
+        Draw(context, pipeline, binding, Vs, pixel, Target) !=
+            DrawResult::Success)
+    {
+      std::cerr << "Draw failed\n";
+      return 1;
+    }
     std::cout << "Mesh " << (i == 2 ? 'B' : 'A') << " / Pixel "
               << (i == 0 ? "Uv" : "Lit") << '\n';
     // レンダラーのRGB888をBMPライターの形式に変換する。
     std::vector<Rgb8> pixels;
-    pixels.reserve(target.pixels.size());
-    for (const auto& color : target.pixels)
+    pixels.reserve(Target.pixels.size());
+    for (const auto& color : Target.pixels)
     {
       pixels.push_back({color.r, color.g, color.b});
     }
-    const auto Result =
-        WriteBmp24(paths[i], pixels, Framebuffer::Width, Framebuffer::Height);
+    const auto Result = WriteBmp24(paths[i], pixels, Width, Height);
     if (!Result)
     {
       std::cerr << BmpErrorMessage(Result.error()) << '\n';

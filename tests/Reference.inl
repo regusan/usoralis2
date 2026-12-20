@@ -7,6 +7,9 @@ void RasterInitialKernel(const RasterJob& job)
 {
   using S = Signature<decltype(Main)>;
   using In = typename S::In;
+  using Pixel = typename S::Out;
+  auto* const Pixels = static_cast<Pixel*>(job.target.data);
+  const auto& region = job.region;
   const auto& uniform = *static_cast<const typename S::Uniform*>(job.uniform);
   // インデックス3個を1三角形として処理する。
   for (size_t t = 0; t < job.indices.size(); t += 3)
@@ -32,14 +35,16 @@ void RasterInitialKernel(const RasterJob& job)
       continue;
     }
     // 最小実装なので画面全体を走査する
-    for (int y = 0; y < Framebuffer::Height; ++y)
+    for (int y = region.bounds.y0; y < region.bounds.y1; ++y)
     {
-      for (int x = 0; x < Framebuffer::Width; ++x)
+      for (int x = region.bounds.x0; x < region.bounds.x1; ++x)
       {
         // ピクセル中心をNDC座標に変換する（画面のY軸は下向き）。
-        const Vec2 Q{
-            2 * (static_cast<float>(x) + 0.5f) / Framebuffer::Width - 1,
-            1 - 2 * (static_cast<float>(y) + 0.5f) / Framebuffer::Height};
+        const Vec2 Q{2 * (static_cast<float>(x - region.x) + 0.5f) /
+                             static_cast<float>(region.width) -
+                         1,
+                     1 - 2 * (static_cast<float>(y - region.y) + 0.5f) /
+                             static_cast<float>(region.height)};
         // 各対辺の面積比から画面空間の重心座標を求める。
         Vec4 b{Edge(p[1], p[2], Q) / Area, Edge(p[2], p[0], Q) / Area,
                Edge(p[0], p[1], Q) / Area, 0};
@@ -58,7 +63,7 @@ void RasterInitialKernel(const RasterJob& job)
                        0};
         }
         // PixelInを補間で生成し、PSを実行してRGBを書き込む。深度テストは未実装。
-        job.target.pixels[y * Framebuffer::Width + x] =
+        Pixels[static_cast<size_t>(y) * job.target.stride + x] =
             Main(Interpolate(values, b, corrected), uniform);
       }
     }
@@ -118,95 +123,5 @@ void WalkScanline(const CoverageSetup& s, Span span)
     {
       span(y, left, right);
     }
-  }
-}
-
-// スパン内では重心座標を増分更新し、透視補正は正確な逆数1回で共有する。
-/// @brief 3辺走査と重心座標増分更新の比較用カーネル。
-template <auto Main>
-void RasterThreeEdgeKernel(const RasterJob& job)
-{
-  using S = Signature<decltype(Main)>;
-  using In = typename S::In;
-  const auto& uniform = *static_cast<const typename S::Uniform*>(job.uniform);
-  for (size_t t = 0; t < job.indices.size(); t += 3)
-  {
-    std::array<Vec2, 3> p, screen;
-    std::array<float, 3> invW;
-    std::array<In, 3> values;
-    bool valid = true;
-    for (int i = 0; i < 3; ++i)
-    {
-      const auto V = job.indices[t + i];
-      const auto Clip = Load<Vec4>(job.position, V);
-      // 実験版では正の有限wのみ対応。近面クリッピングは未実装。
-      if (!(Clip.w > 0 && Clip.w <= 3.402823466e38f))
-      {
-        valid = false;
-        break;
-      }
-      invW[i] = 1.0f / Clip.w;
-      p[i] = {Clip.x * invW[i], Clip.y * invW[i]};
-      screen[i] = {(p[i].x + 1) * (Framebuffer::Width * 0.5f),
-                   (1 - p[i].y) * (Framebuffer::Height * 0.5f)};
-      // 非有限座標は描画しない。
-      if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
-            screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
-      {
-        valid = false;
-        break;
-      }
-      values[i] = Gather<In>(job.varying, V);
-    }
-    if (!valid)
-    {
-      continue;
-    }
-    CoverageSetup coverage;
-    if (!SetupCoverage(screen, coverage))
-    {
-      RasterLegacyTriangle<Main>(job, p, invW, values, uniform);
-      continue;
-    }
-    if (coverage.box.x0 >= coverage.box.x1 ||
-        coverage.box.y0 >= coverage.box.y1)
-    {
-      continue;
-    }
-    const float Area = Edge(screen[0], screen[1], screen[2]);
-    if (Area == 0)
-    {
-      continue;
-    }
-    const float InvArea = 1.0f / Area;
-    const auto B0 = MakeWeightPlane(screen[1], screen[2], InvArea);
-    const auto B1 = MakeWeightPlane(screen[2], screen[0], InvArea);
-    auto shade = [&](Color* dst, float w0, float w1)
-    {
-      const Vec4 B{w0, w1, 1.0f - w0 - w1, 0};
-      Vec4 corrected = B;
-      if constexpr (HasPerspective<In>())
-      {
-        const float N0 = B.x * invW[0], N1 = B.y * invW[1], N2 = B.z * invW[2];
-        const float R = 1.0f / (N0 + N1 + N2);
-        corrected = {N0 * R, N1 * R, N2 * R, 0};
-      }
-      *dst = Main(Interpolate(values, B, corrected), uniform);
-    };
-    auto span = [&](int y, int left, int right)
-    {
-      const float Py = static_cast<float>(y) + 0.5f,
-                  Px = static_cast<float>(left) + 0.5f;
-      float w0 = B0.dx * Px + B0.dy * Py + B0.base,
-            w1 = B1.dx * Px + B1.dy * Py + B1.base;
-      auto* dst = &job.target.pixels[y * Framebuffer::Width + left];
-      for (int x = left; x < right; ++x)
-      {
-        shade(dst++, w0, w1);
-        w0 += B0.dx;
-        w1 += B1.dx;
-      }
-    };
-    WalkScanline(coverage, span);
   }
 }

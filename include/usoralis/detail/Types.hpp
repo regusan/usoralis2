@@ -9,8 +9,10 @@
 
 namespace usoralis
 {
-struct Framebuffer;
-}
+template <class Pixel>
+struct BufferView;
+using DepthBufferView = BufferView<uint16_t>;
+}  // namespace usoralis
 
 namespace usoralis::detail
 {
@@ -65,10 +67,50 @@ struct VertexJob
   size_t count;
   // 実体はユーザーのUniform。カーネル内で元の型に戻す。
   const void* uniform;
+  size_t first = 0;
+  size_t outputFirst = 0;
+};
+
+/// @brief Drawから専用カーネルへ渡す型消去済みのカラーターゲット。
+struct RenderTarget
+{
+  void* data;
+  size_t size;
+  int width;
+  int height;
+  size_t stride;
 };
 
 // ラスタカーネルに渡す共通の実行情報。
 // positionは必須のクリップ座標、varyingはPS入力順に照合済みの属性。
+/// @brief 描画範囲の半開区間。
+struct RasterBounds
+{
+  int x0, x1, y0, y1;
+};
+
+/// @brief ビューポート座標変換と、実際に書き込める範囲。
+struct RasterRegion
+{
+  int x, y, width, height;
+  RasterBounds bounds;
+};
+
+/// @brief ターゲット全体へ描画する領域を作る。
+constexpr RasterRegion FullRegion(int width, int height)
+{
+  return {0, 0, width, height, {0, width, 0, height}};
+}
+
+using DepthPredicate = bool (*)(const uint16_t*, uint16_t);
+
+/// @brief 非既定の深度処理。compareがnullptrなら既定の経路を使う。
+struct DepthOperation
+{
+  DepthPredicate compare = nullptr;
+  bool write = true;
+};
+
 /// @brief ラスタカーネルの実行情報。
 struct RasterJob
 {
@@ -76,7 +118,10 @@ struct RasterJob
   std::span<const Stream> varying;
   std::span<const uint16_t> indices;
   const void* uniform;
-  Framebuffer& target;
+  const RenderTarget& target;
+  const RasterRegion& region;
+  const DepthBufferView* depth = nullptr;
+  DepthOperation depthOperation{};
 };
 // VSの入出力インターフェースと専用頂点カーネルの入口。
 /// @brief 頂点シェーダーのインターフェースと実行入口。
@@ -94,7 +139,7 @@ struct PixelDesc
 };
 // Uniformを束縛した型消去済みシェーダー。Uniformの実体はコピーしない。
 /// @brief Uniformを参照として束縛したシェーダー。
-template <class Desc>
+template <class Desc, class Output = void>
 struct BoundShader
 {
   Desc shader;
@@ -102,7 +147,7 @@ struct BoundShader
 };
 // 型付きの登録済みシェーダー。operator()は実行せずUniformの参照を束縛する。
 /// @brief Uniformの型を保持する登録済みシェーダー。
-template <class Desc, class U>
+template <class Desc, class U, class Output = void>
 struct Shader
 {
   Desc desc;
@@ -111,7 +156,7 @@ struct Shader
   /// @return 束縛済みシェーダー。
   auto operator()(const U& u) const
   {
-    return BoundShader<Desc>{desc, &u};
+    return BoundShader<Desc, Output>{desc, &u};
   }
 };
 
