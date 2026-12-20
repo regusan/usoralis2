@@ -16,6 +16,8 @@ ctest --test-dir build/validation --output-on-failure
 
 CTest では画像を `build/validation/output/<テスト名>/` に出力する。個別実行する場合は `build/validation/app_vertex_demo triangle` のように指定する。直接実行時の出力先はカレントディレクトリ。
 
+描画実装は [`../samples/` の共通サンプル](../samples/README.md) にあり、このディレクトリのランナーはアセットやバッファの準備、画像保存、結果のチェックを担当する。例: `Vertex.cpp triangle` の384×256版とPicoの240×240版は同じ `samples::triangle::Scene` を使う。全19テストを実行するには設定時に `-DUSORALIS_VALIDATION_NATIVE_DEPTH=ON` を付ける。
+
 ## 中庭デモ
 
 `courtyard` は、アーチ・柱・階段を置いた中庭を3時点で描き、`courtyard_0.bmp`、`courtyard_42.bmp`、`courtyard_84.bmp` を生成する。ライト、カメラ、中央の箱が動く。128×128のD16シャドウマップを2×2比較し、右上の90×70ミニマップは行間隔400の部分ビューに直接描く。レンダラー本体にはパス処理も合成も追加しない。光源パスではダミーのカラーバッファを渡す。

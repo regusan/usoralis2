@@ -1,5 +1,5 @@
 #include <algorithm>
-#include "../example/common/Scene.hpp"
+#include "../example/samples/mesh/MeshScene.hpp"
 
 #include <cmath>
 #include <concepts>
@@ -9,7 +9,7 @@
 #include <vector>
 
 using namespace usoralis;
-using namespace usoralis::example;
+using namespace samples::mesh;
 using namespace usoralis::detail;
 
 constexpr int Width = 320, Height = 240;

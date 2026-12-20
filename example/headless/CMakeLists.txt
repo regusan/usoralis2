@@ -1,0 +1,8 @@
+add_executable(usoralis-triangle-bmp Triangle.cpp)
+target_link_libraries(usoralis-triangle-bmp PRIVATE sample-triangle)
+if(BUILD_TESTING)
+    add_test(NAME sample-triangle-bmp COMMAND usoralis-triangle-bmp)
+    add_executable(sample-triangle-target-check TargetCheck.cpp)
+    target_link_libraries(sample-triangle-target-check PRIVATE sample-triangle)
+    add_test(NAME sample-triangle-targets COMMAND sample-triangle-target-check)
+endif()

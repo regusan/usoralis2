@@ -10,6 +10,8 @@ Scanline2による走査線ラスタライズと属性増分補間を採用し�
 
 座標ベクトル `Vec2`・`Vec3`・`Vec4` はGLMの `glm::vec2`・`glm::vec3`・`glm::vec4` の別名。シェーダーとSoA属性にGLM型をそのまま使用できる。
 
+描画例は[サンプルの共通部分と実行先](example/samples/README.md)、各効果の画像と再現方法は[描画検証の一覧](example/validation/README.md)を参照。
+
 ## 描画API
 
 `PreparePipeline`でシェーダー間の属性と作業領域を決め、`BindMesh`でMeshのIndexと頂点入力を検証する。同じPipelineを複数のMeshで使える。色・深度・作業領域はアプリが用意し、レンダラーはクリアしない。

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../samples/Rgb8.hpp"
+
 #include <array>
 #include <cstdint>
 #include <expected>
@@ -10,14 +12,6 @@
 
 namespace usoralis::example
 {
-
-/// @brief BMP出力用のRGB888色。
-struct Rgb8
-{
-  std::uint8_t red;
-  std::uint8_t green;
-  std::uint8_t blue;
-};
 
 /// @brief BMP書き出し時のエラー種別。
 enum class BmpError : std::uint8_t

@@ -5,8 +5,9 @@
 
 #include <algorithm>
 
-namespace usoralis::example
+namespace samples::bunny
 {
+using namespace usoralis;
 
 /// @brief Bunnyの頂点属性。
 struct BunnyVertexIn
@@ -97,4 +98,43 @@ void RenderBunnyScene(float angle, const glm::vec3 (&positions)[V],
   render(BunnyMesh, VertexUniform, PixelUniform);
 }
 
-}  // namespace usoralis::example
+/// @brief 同じメッシュ・PSの繰り返し描画でリンク結果を再利用する。
+class DrawState
+{
+ public:
+  /// @param variant アプリ側でVSとPSの組を識別する値。同じ番号は同じ組を表す。
+  /// @note このサンプルでは各LODの頂点・属性・インデックスは不変であり、
+  /// インデックスの先頭アドレスが一つのメッシュを識別する。
+  template <class Pixel>
+  DrawResult RenderFrame(RenderContext& ctx, const Mesh& mesh, int variant,
+                         BoundVertexShader vs, BoundPixelShader<Pixel> ps,
+                         BufferView<Pixel> color, const DepthBufferView& depth)
+  {
+    if (variant != variant_ || mesh.indices.data() != indices_)
+    {
+      if (variant != variant_)
+      {
+        const auto Result = PreparePipeline(pipeline_, vs, ps);
+        if (Result != DrawResult::Success)
+        {
+          return Result;
+        }
+      }
+      const auto Result = BindMesh(binding_, pipeline_, mesh);
+      if (Result != DrawResult::Success)
+      {
+        return Result;
+      }
+      indices_ = mesh.indices.data();
+      variant_ = variant;
+    }
+    return Draw(ctx, pipeline_, binding_, vs, ps, color, &depth);
+  }
+
+ private:
+  Pipeline pipeline_;
+  MeshBinding binding_;
+  const std::uint16_t* indices_ = nullptr;
+  int variant_ = -1;
+};
+}  // namespace samples::bunny
