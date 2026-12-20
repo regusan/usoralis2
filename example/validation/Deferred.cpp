@@ -1,152 +1,18 @@
-#include <usoralis/Renderer.hpp>
-
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <glm/geometric.hpp>
-#include <span>
+#include <samples/deferred/Deferred.hpp>
 #include <vector>
-
 #include "BmpWriter.hpp"
 
-namespace app_deferred
+namespace
 {
-using namespace usoralis;
-
+using namespace samples::deferred;
 constexpr int Width = 512, Height = 320;
 constexpr std::size_t Pixels = Width * Height;
-constexpr Color Background{17, 24, 36};
-constexpr uint32_t Coral = 0xa1c00401u;
-constexpr uint32_t Cyan = 0x88450222u;
-constexpr uint32_t Gold = 0xe3100803u;
-
-struct Empty
-{
-};
-struct Input
-{
-  Vec3 position;
-  Vec3 normal;
-  uint32_t id;
-};
-struct VertexOut
-{
-  Vec4 clipPosition;
-  Vec3 normal;
-  uint32_t id;
-};
-struct Surface
-{
-  USORALIS_INTERPOLATION(NoPerspective) Vec3 normal;
-  USORALIS_INTERPOLATION(Flat) uint32_t id;
-};
-
-/// @brief 法線とIDを1画素のG-bufferにまとめる。
-struct GPixel
-{
-  Vec3 normal;
-  uint32_t id;
-};
-
-VertexOut Vertex(const Input& in, const Empty&)
-{
-  return {{in.position, 1}, in.normal, in.id};
-}
-Color IdColor(uint32_t id)
-{
-  switch (id)
-  {
-    case Coral:
-      return {250, 101, 124};
-    case Cyan:
-      return {72, 224, 229};
-    case Gold:
-      return {255, 206, 91};
-    default:
-      return Background;
-  }
-}
-/// @brief ForwardとDeferredの両方で使うライティング。
-Color Shade(const GPixel& pixel)
-{
-  if (pixel.id == 0)
-  {
-    return Background;
-  }
-  const Vec3 L = glm::normalize(Vec3{-0.4f, .7f, -1.0f});
-  const float Light = .2f + .8f * std::max(0.0f, glm::dot(pixel.normal, L));
-  const Color Albedo = IdColor(pixel.id);
-  return {static_cast<uint8_t>(Albedo.r * Light),
-          static_cast<uint8_t>(Albedo.g * Light),
-          static_cast<uint8_t>(Albedo.b * Light)};
-}
-GPixel Store(const Surface& in, const Empty&)
-{
-  return {glm::normalize(in.normal), in.id};
-}
-Color Forward(const Surface& in, const Empty& uniform)
-{
-  return Shade(Store(in, uniform));
-}
-uint32_t ObjectId(const Surface& in, const Empty&)
-{
-  return in.id;
-}
-
-/// @brief デモ用の面と固定長SoAを用意する。
-struct Geometry
-{
-  static constexpr int Vertices = 54;
-  Vec3 positions[Vertices];
-  Vec3 normals[Vertices];
-  uint32_t ids[Vertices];
-  uint16_t indices[Vertices];
-  int used = 0;
-
-  /// @brief 色付きの凸多面体を独立した面として追加する。
-  void Gem(Vec2 center, Vec2 scale, float front, uint32_t id)
-  {
-    constexpr int Sides = 6;
-    const Vec2 Outline[Sides]{{-.7f, .8f},   {.6f, .8f}, {1, .1f},
-                              {.35f, -.92f}, {-.4f, -1}, {-1, -.15f}};
-    const Vec3 Tip{center + Vec2{-.12f, .08f} * scale, front - .24f};
-    for (int i = 0; i < Sides; ++i)
-    {
-      const Vec3 A{center + Outline[i] * scale, front};
-      const Vec3 B{center + Outline[(i + 1) % Sides] * scale, front};
-      const Vec3 N = glm::normalize(glm::cross(A - Tip, B - Tip));
-      for (const Vec3 P : {Tip, A, B})
-      {
-        positions[used] = P;
-        normals[used] = N;
-        ids[used] = id;
-        indices[used] = static_cast<uint16_t>(used);
-        ++used;
-      }
-    }
-  }
-};
-
-template <class Pixel>
-bool Render(const Mesh& mesh, BoundPixelShader<Pixel> ps,
-            std::array<Pixel, Pixels>& output,
-            std::array<uint16_t, Pixels>& depth)
-{
-  depth.fill(0xffff);
-  static RenderStorage<8192, 16> storage;
-  auto context = storage.Context();
-  const Empty Uniform{};
-  const auto Vs = MakeVertexShader<Vertex>()(Uniform);
-  Pipeline pipeline;
-  MeshBinding binding;
-  const DepthBufferView Depth{depth, Width, Height, Width};
-  return PreparePipeline(pipeline, Vs, ps) == DrawResult::Success &&
-         BindMesh(binding, pipeline, mesh) == DrawResult::Success &&
-         Draw(context, pipeline, binding, Vs, ps,
-              BufferView{output, Width, Height, Width},
-              &Depth) == DrawResult::Success;
-}
+constexpr uint16_t Far = 0xffff;
 
 bool Save(const char* path, const std::array<Color, Pixels>& pixels)
 {
@@ -158,21 +24,62 @@ bool Save(const char* path, const std::array<Color, Pixels>& pixels)
   }
   return example::WriteBmp24(path, image, Width, Height).has_value();
 }
-}  // namespace app_deferred
+
+int ColorError(Color a, Color b)
+{
+  return std::max(
+      {std::abs(a.r - b.r), std::abs(a.g - b.g), std::abs(a.b - b.b)});
+}
+
+/// @brief 軸・両半球・境界を通る法線と、背景の走査線変換を検証する。
+bool CheckPacking()
+{
+  const Vec3 Normals[] = {
+      {1, 0, 0},   {-1, 0, 0},      {0, 1, 0},    {0, -1, 0},
+      {0, 0, 1},   {0, 0, -1},      {1, 1, 1},    {-1, 1, -1},
+      {1, -1, -1}, {0, -.7f, -.7f}, {1, -.5f, 0},
+  };
+  for (Vec3 n : Normals)
+  {
+    n = glm::normalize(n);
+    const Vec3 Decoded = DecodeNormal(EncodeNormal(n));
+    if (glm::dot(n, Decoded) < .9998f)
+    {
+      return false;
+    }
+  }
+  for (uint32_t id : {0u, Coral, Cyan, Gold})
+  {
+    if (DecodeId(EncodeId(id)) != id)
+    {
+      return false;
+    }
+  }
+  const std::array<GPixel, 3> Row{
+      GPixel{0xffff, 0}, {EncodeNormal({0, 0, -1}), EncodeId(Cyan)}, {}};
+  std::array<Color, 3> result;
+  return ResolveRow(Row, result) && ColorError(result[0], Background) == 0 &&
+         ColorError(result[1], Background) != 0 &&
+         ColorError(result[2], Background) == 0 &&
+         !ResolveRow(Row, std::span{result}.first(2));
+}
+}  // namespace
 
 int main()
 {
-  using namespace app_deferred;
-  Geometry geometry;
-  // 奥→手前→その中間の順で描き、描画順ではなく深度でIDが決まる。
-  geometry.Gem({-.37f, .15f}, {.44f, .65f}, .38f, Coral);
-  geometry.Gem({.32f, .12f}, {.49f, .57f}, -.26f, Cyan);
-  geometry.Gem({-.03f, -.31f}, {.34f, .44f}, .06f, Gold);
-  const Stream Streams[] = {SoA("position", geometry.positions),
-                            SoA("normal", geometry.normals),
-                            SoA("id", geometry.ids)};
-  const Mesh Scene{Streams, std::span{geometry.indices}.first(geometry.used),
-                   static_cast<std::size_t>(geometry.used)};
+  if (!CheckPacking())
+  {
+    std::fputs("G-buffer packing check failed\n", stderr);
+    return EXIT_FAILURE;
+  }
+  const Geometry GeometryData = MakeScene();
+  std::array<Stream, 3> streams;
+  const Mesh MeshData = GeometryData.View(streams);
+  Scene scene;
+  if (!scene.Prepare(MeshData))
+  {
+    return EXIT_FAILURE;
+  }
   const Empty Uniform{};
 
   static std::array<GPixel, Pixels> gBuffer{};
@@ -181,66 +88,81 @@ int main()
   static std::array<Color, Pixels> forward, deferred, normalDebug, idDebug;
   static std::array<Color, Pixels> depthDebug, selection;
   forward.fill(Background);
-  if (!Render(Scene, MakePixelShader<Forward>()(Uniform), forward, depth) ||
-      !Render(Scene, MakePixelShader<Store>()(Uniform), gBuffer, gDepth) ||
-      !Render(Scene, MakePixelShader<ObjectId>()(Uniform), pick, depth))
+  static RenderStorage<8192, 16> storage;
+  auto context = storage.Context();
+  const auto Pass = [&](auto ps, auto& output, auto& z)
+  {
+    z.fill(Far);
+    return Render(context, MeshData, ps,
+                  BufferView{output, Width, Height, Width},
+                  DepthBufferView{z, Width, Height, Width});
+  };
+  gDepth.fill(Far);
+  if (!Pass(MakePixelShader<Forward>()(Uniform), forward, depth) ||
+      !scene.DrawGeometry(context, {gBuffer, Width, Height, Width},
+                          {gDepth, Width, Height, Width}) ||
+      !Pass(MakePixelShader<ObjectId>()(Uniform), pick, depth))
   {
     std::fputs("描画に失敗しました\n", stderr);
     return EXIT_FAILURE;
   }
 
-  std::size_t mismatched = 0;
+  for (int y = 0; y < Height; ++y)
+  {
+    const auto Offset = static_cast<std::size_t>(y) * Width;
+    if (!ResolveRow(std::span{gBuffer}.subspan(Offset, Width),
+                    std::span{deferred}.subspan(Offset, Width)))
+    {
+      return EXIT_FAILURE;
+    }
+  }
+  std::size_t depthAndIdMismatches = 0;
+  std::size_t backgroundMismatches = 0;
+  std::size_t backgroundCount = 0;
+  std::size_t changedColors = 0;
   std::array<std::size_t, 3> visible{};
+  int maxColorError = 0;
   for (std::size_t i = 0; i < Pixels; ++i)
   {
     const auto& g = gBuffer[i];
-    deferred[i] = Shade(g);
-    idDebug[i] = IdColor(pick[i]);
-    normalDebug[i] = Background;
-    depthDebug[i] = Background;
-    if (g.id != 0)
-    {
-      const auto Level = static_cast<uint8_t>(255 - (gDepth[i] >> 8));
-      depthDebug[i] = {Level, Level, Level};
-      const Vec3 Encoded = (g.normal * .5f + .5f) * 255.0f;
-      normalDebug[i] = {static_cast<uint8_t>(Encoded.x),
-                        static_cast<uint8_t>(Encoded.y),
-                        static_cast<uint8_t>(Encoded.z)};
-    }
+    const auto Out = ResolveDebug(g, gDepth[i]);
+    normalDebug[i] = Out.normal;
+    idDebug[i] = Out.id;
+    depthDebug[i] = Out.depth;
     visible[0] += pick[i] == Coral;
     visible[1] += pick[i] == Cyan;
     visible[2] += pick[i] == Gold;
-    if (g.id != pick[i] || depth[i] != gDepth[i] ||
-        forward[i].r != deferred[i].r || forward[i].g != deferred[i].g ||
-        forward[i].b != deferred[i].b)
+    depthAndIdMismatches += DecodeId(g.id) != pick[i] || depth[i] != gDepth[i];
+    const int Error = ColorError(forward[i], deferred[i]);
+    maxColorError = std::max(maxColorError, Error);
+    changedColors += Error != 0;
+    if (pick[i] == 0)
     {
-      ++mismatched;
+      ++backgroundCount;
+      backgroundMismatches += Error != 0 || depth[i] != Far || g.id != 0;
     }
   }
   // 画面座標(336,140)のクリックに相当する。IDを読み、外周2画素を着色。
   constexpr int PickX = 336, PickY = 140;
   const uint32_t Selected = pick[PickY * Width + PickX];
-  selection = deferred;
-  for (int y = 2; y < Height - 2; ++y)
-  {
-    for (int x = 2; x < Width - 2; ++x)
-    {
-      const int I = y * Width + x;
-      if (Selected && pick[I] != Selected &&
-          (pick[I - 1] == Selected || pick[I + 1] == Selected ||
-           pick[I - Width] == Selected || pick[I + Width] == Selected ||
-           pick[I - 2] == Selected || pick[I + 2] == Selected ||
-           pick[I - 2 * Width] == Selected || pick[I + 2 * Width] == Selected))
-      {
-        selection[I] = {255, 255, 233};
-      }
-    }
-  }
+  DrawSelection(pick, deferred, selection, Selected, Width, Height);
   std::printf("Selected: 0x%08x\n", static_cast<unsigned>(Selected));
-  std::printf("Forward / Deferred / ID mismatches: %zu; objects: %zu/%zu/%zu\n",
-              mismatched, visible[0], visible[1], visible[2]);
-  return mismatched == 0 && Selected == Cyan && visible[0] && visible[1] &&
-                 visible[2] && Save("forward.bmp", forward) &&
+  std::printf(
+      "G-buffer: %zu B/px; depth/ID mismatches: %zu; background: %zu/%zu "
+      "errors\n",
+      sizeof(GPixel), depthAndIdMismatches, backgroundMismatches,
+      backgroundCount);
+  std::printf(
+      "Forward / Deferred max channel error: %d/255; differing pixels: %zu; "
+      "objects: %zu/%zu/%zu\n",
+      maxColorError, changedColors, visible[0], visible[1], visible[2]);
+  // Octahedral量子化で照明色は変わり得る。深度とIDは厳密一致させる。
+  constexpr int AllowedColorError = 4;
+  return depthAndIdMismatches == 0 && backgroundCount != 0 &&
+                 backgroundMismatches == 0 &&
+                 maxColorError <= AllowedColorError && Selected == Cyan &&
+                 visible[0] && visible[1] && visible[2] &&
+                 Save("forward.bmp", forward) &&
                  Save("deferred.bmp", deferred) &&
                  Save("normal.bmp", normalDebug) && Save("ids.bmp", idDebug) &&
                  Save("depth.bmp", depthDebug) &&

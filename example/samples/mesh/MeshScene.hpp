@@ -3,8 +3,9 @@
 #include <algorithm>
 #include <usoralis/Renderer.hpp>
 
-namespace usoralis::example
+namespace samples::mesh
 {
+using namespace usoralis;
 
 // ---- ユーザーが定義するシェーダー ----
 /// @brief サンプルで使うGLMのUV座標。
@@ -81,4 +82,25 @@ inline constexpr auto Vertex = MakeVertexShader<VertexMain>();
 inline constexpr auto PixelUv = MakePixelShader<UvMain>();
 inline constexpr auto PixelLit = MakePixelShader<LitMain>();
 
-}  // namespace usoralis::example
+/// @brief 属性順の異なる、サンプル用三角形または四角形を参照する。
+Mesh Geometry(bool quad);
+
+/// @brief アプリが束縛したPSの画素型を保ってMeshを描く。
+template <class Pixel>
+DrawResult RenderFrame(RenderContext& ctx, const Mesh& mesh,
+                       BoundPixelShader<Pixel> ps, BufferView<Pixel> target)
+{
+  const VertexUniform Transform{0, 2};
+  const auto Vs = Vertex(Transform);
+  Pipeline pipeline;
+  MeshBinding binding;
+  auto result = PreparePipeline(pipeline, Vs, ps);
+  if (result == DrawResult::Success)
+  {
+    result = BindMesh(binding, pipeline, mesh);
+  }
+  return result == DrawResult::Success
+             ? Draw(ctx, pipeline, binding, Vs, ps, target)
+             : result;
+}
+}  // namespace samples::mesh

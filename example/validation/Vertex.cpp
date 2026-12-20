@@ -1,50 +1,34 @@
-#include <usoralis/Renderer.hpp>
+#include <samples/triangle/Triangle.hpp>
+#include <samples/vertex/Vertex.hpp>
+#include "BmpWriter.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <string_view>
 #include <vector>
 
-#include "BmpWriter.hpp"
-
-namespace app_demo
+namespace
 {
 using namespace usoralis;
-
-constexpr int Width = 384;
-constexpr int Height = 256;
+namespace vertex = samples::vertex;
+constexpr int Width = 384, Height = 256;
 constexpr Color Background{18, 25, 38};
 using Image = std::array<Color, Width * Height>;
 
-struct Empty
+/// @brief ホストが所有するRGB配列を、その解像度のまま保存する。
+bool SaveImage(const char* path, std::span<const Color> pixels, int width,
+               int height)
 {
-};
-struct PositionIn
-{
-  Vec4 position;
-};
-struct PositionOut
-{
-  Vec4 clipPosition;
-};
-struct Tone
-{
-  Color color;
-};
-
-/// @brief クリップ座標をそのまま返す。
-PositionOut Position(const PositionIn& in, const Empty&)
-{
-  return {in.position};
-}
-
-/// @brief Uniformの色を補間せず出力する。
-Color Solid(const Empty&, const Tone& tone)
-{
-  return tone.color;
+  std::vector<example::Rgb8> rgb;
+  rgb.reserve(pixels.size());
+  for (const Color& color : pixels)
+  {
+    rgb.push_back({color.r, color.g, color.b});
+  }
+  return example::WriteBmp24(path, rgb, width, height).has_value();
 }
 
 /// @brief 画像と描画の作業領域をアプリで持つ。
@@ -66,280 +50,159 @@ struct Canvas
 
   bool Save(const char* path) const
   {
-    std::vector<example::Rgb8> rgb;
-    rgb.reserve(pixels.size());
-    for (const Color& color : pixels)
-    {
-      rgb.push_back({color.r, color.g, color.b});
-    }
-    return example::WriteBmp24(path, rgb, Width, Height).has_value();
+    return SaveImage(path, pixels, Width, Height);
   }
 };
-
-/// @brief デモ用にリンクと描画結果をまとめて確認する。
-bool Render(Canvas& canvas, const Mesh& mesh, BoundVertexShader vs,
-            BoundPixelShader<Color> ps)
-{
-  Pipeline pipeline;
-  MeshBinding binding;
-  return PreparePipeline(pipeline, vs, ps) == DrawResult::Success &&
-         BindMesh(binding, pipeline, mesh) == DrawResult::Success &&
-         Draw(canvas.context, pipeline, binding, vs, ps, canvas.View()) ==
-             DrawResult::Success;
-}
 
 bool Triangle(Canvas& canvas)
 {
-  const Vec4 Positions[] = {
-      {-.78f, -.72f, 0, 1}, {.78f, -.72f, 0, 1}, {0, .8f, 0, 1}};
-  const uint16_t Indices[] = {0, 1, 2};
-  const Stream Streams[] = {SoA("position", Positions)};
-  const Mesh Geometry{Streams, Indices, 3};
-  const Empty Uniform{};
-  const Tone Orange{{253, 155, 69}};
-  return Render(canvas, Geometry, MakeVertexShader<Position>()(Uniform),
-                MakePixelShader<Solid>()(Orange)) &&
+  namespace tri = samples::triangle;
+  const auto Ps = MakePixelShader<tri::Shade>()(tri::Material());
+  tri::Scene scene;
+  return scene.Prepare(tri::Geometry(), Ps) == DrawResult::Success &&
+         scene.RenderFrame(canvas.context, canvas.View(), Ps) ==
+             DrawResult::Success &&
          canvas.Save("triangle.bmp");
 }
 
-struct TexturedVertex
+/// @brief 描画キャンバスから独立して、テクスチャを実寸で保存する。
+bool SaveTextureSource(const char* path,
+                       const vertex::Texture::LevelView& level)
 {
-  Vec4 position;
-  Vec2 uv;
-};
-
-struct TexturedOut
-{
-  Vec4 clipPosition;
-  Vec2 uv;
-};
-
-struct PerspectiveIn
-{
-  USORALIS_INTERPOLATION(Perspective) Vec2 uv;
-};
-
-struct LinearIn
-{
-  USORALIS_INTERPOLATION(NoPerspective) Vec2 uv;
-};
-
-/// @brief クリップ座標とテクスチャ座標をそのまま渡す。
-TexturedOut TextureVertex(const TexturedVertex& in, const Empty&)
-{
-  return {in.position, in.uv};
-}
-
-/// @brief 小さいアプリ内テクスチャから最近傍で読み出す。
-struct Texture
-{
-  static constexpr int Size = 16;
-  std::array<Color, Size * Size> texels;
-
-  Color Sample(Vec2 uv) const
+  constexpr auto MaxBmpSide =
+      static_cast<size_t>(std::numeric_limits<int32_t>::max());
+  std::vector<example::Rgb8> rgb;
+  if (level.width == 0 || level.height == 0 || level.width > MaxBmpSide ||
+      level.height > MaxBmpSide || level.width > rgb.max_size() / level.height)
   {
-    const int X = std::clamp(static_cast<int>(uv.x * Size), 0, Size - 1);
-    const int Y = std::clamp(static_cast<int>(uv.y * Size), 0, Size - 1);
-    return texels[Y * Size + X];
+    return false;
   }
-};
 
-template <class In>
-Color TexturePixel(const In& in, const Texture& texture)
-{
-  return texture.Sample(in.uv);
+  rgb.reserve(level.width * level.height);
+  for (size_t y = 0; y < level.height; ++y)
+  {
+    for (size_t x = 0; x < level.width; ++x)
+    {
+      const auto Color = vertex::ColorOf(level.texture.Fetch(x, y));
+      rgb.push_back({Color.r, Color.g, Color.b});
+    }
+  }
+  return example::WriteBmp24(path, rgb, static_cast<uint32_t>(level.width),
+                             static_cast<uint32_t>(level.height))
+      .has_value();
 }
 
 bool CompareTexture(Canvas& canvas)
 {
-  // 画面の頂点位置は同じで、上頂点だけクリップ座標のwが4。
-  const Vec4 Positions[] = {
-      {-.82f, -.72f, 0, 1}, {.82f, -.72f, 0, 1}, {0, 3.44f, 0, 4}};
-  const Vec2 Uvs[] = {{0, 0}, {1, 0}, {.5f, 1}};
-  const uint16_t Indices[] = {0, 1, 2};
-  const Stream Streams[] = {SoA("position", Positions), SoA("uv", Uvs)};
-  const Mesh Geometry{Streams, Indices, 3};
-  const Empty Uniform{};
-  const auto Vs = MakeVertexShader<TextureVertex>()(Uniform);
-  Texture texture;
-  for (int y = 0; y < Texture::Size; ++y)
+  const auto& Texture = vertex::LandingPad();
+  const auto Base = Texture.Level(0);
+  if (!Base || !SaveTextureSource("texture_source.bmp", *Base))
   {
-    for (int x = 0; x < Texture::Size; ++x)
-    {
-      texture.texels[y * Texture::Size + x] =
-          ((x ^ y) & 1) ? Color{39, 85, 107} : Color{153, 253, 220};
-    }
+    return false;
   }
-  if (!Render(canvas, Geometry, Vs,
-              MakePixelShader<TexturePixel<PerspectiveIn>>()(texture)) ||
+  canvas.Clear();
+  if (!vertex::RenderTexture(canvas.context, canvas.View(), Texture, true) ||
       !canvas.Save("texture_perspective.bmp"))
   {
     return false;
   }
+  const Image Reference = canvas.pixels;
   canvas.Clear();
-  return Render(canvas, Geometry, Vs,
-                MakePixelShader<TexturePixel<LinearIn>>()(texture)) &&
-         canvas.Save("texture_linear.bmp");
-}
+  if (!vertex::RenderTexture(canvas.context, canvas.View(), Texture, false) ||
+      !canvas.Save("texture_linear.bmp"))
+  {
+    return false;
+  }
+  // 三角形の被覆は同じまま、UV補間だけが模様を変える。
+  const auto isBackground = [](Color value)
+  {
+    return value.r == Background.r && value.g == Background.g &&
+           value.b == Background.b;
+  };
+  size_t changed = 0;
+  for (size_t i = 0; i < Reference.size(); ++i)
+  {
+    const auto a = Reference[i], b = canvas.pixels[i];
+    if (isBackground(a) != isBackground(b))
+    {
+      return false;
+    }
+    changed += a.r != b.r || a.g != b.g || a.b != b.b;
+  }
+  if (changed <= 1000)
+  {
+    return false;
+  }
 
-struct Packed2
-{
-  int16_t x, y;
-};
-static_assert(sizeof(Packed2) == 4);
-
-struct PackedIn
-{
-  Packed2 position;
-};
-
-struct FloatIn
-{
-  Vec2 position;
-};
-
-/// @brief 符号付き固定小数点の頂点をVSで伸長する。
-PositionOut DecodeVertex(const PackedIn& in, const Empty&)
-{
-  constexpr float Scale = 1.0f / 1024;
-  return {{in.position.x * Scale, in.position.y * Scale, 0, 1}};
-}
-
-PositionOut FloatVertex(const FloatIn& in, const Empty&)
-{
-  return {{in.position, 0, 1}};
+  constexpr int Side = 28;
+  constexpr Viewport Fine{Width / 3 - Side / 2, Height / 2 - Side / 2, Side,
+                          Side};
+  constexpr Viewport Auto{Width * 2 / 3 - Side / 2, Fine.y, Side, Side};
+  const auto Lod = Texture.SelectLevel({1.0f / Side, 0}, {0, 1.0f / Side});
+  canvas.Clear();
+  if (Lod != 1 ||
+      !vertex::RenderTextureSwatch(canvas.context, canvas.View(), Texture, Fine,
+                                   false) ||
+      !vertex::RenderTextureSwatch(canvas.context, canvas.View(), Texture, Auto,
+                                   true))
+  {
+    return false;
+  }
+  size_t changedMip = 0;
+  for (int y = 0; y < Side; ++y)
+  {
+    for (int x = 0; x < Side; ++x)
+    {
+      const auto A = canvas.pixels[(Fine.y + y) * Width + Fine.x + x];
+      const auto B = canvas.pixels[(Auto.y + y) * Width + Auto.x + x];
+      if (isBackground(A) || isBackground(B))
+      {
+        return false;
+      }
+      changedMip += A.r != B.r || A.g != B.g || A.b != B.b;
+    }
+  }
+  std::printf("VQ mip: 28x28 swatches, LOD 0 vs %zu, %zu changed pixels\n", Lod,
+              changedMip);
+  return changedMip > 100 && canvas.Save("texture_vq_minified.bmp");
 }
 
 bool ComparePacked(Canvas& canvas)
 {
-  const Packed2 Points[] = {{-768, -640}, {768, -640}, {590, 640}, {-590, 640}};
-  const Vec2 FloatPoints[] = {{-.75f, -.625f},
-                              {.75f, -.625f},
-                              {590.0f / 1024, .625f},
-                              {-590.0f / 1024, .625f}};
-  const uint16_t Indices[] = {0, 1, 2, 0, 2, 3};
-  const Stream Streams[] = {SoA("position", Points)};
-  const Stream FloatStreams[] = {SoA("position", FloatPoints)};
-  const Mesh PackedMesh{Streams, Indices, 4};
-  const Mesh FloatMesh{FloatStreams, Indices, 4};
-  const Empty Uniform{};
-  const Tone Blue{{100, 183, 246}};
-  const auto Ps = MakePixelShader<Solid>()(Blue);
-  const auto PackedVs = MakeVertexShader<DecodeVertex>()(Uniform);
-  const auto FloatVs = MakeVertexShader<FloatVertex>()(Uniform);
-  if (!Render(canvas, PackedMesh, PackedVs, Ps) || !canvas.Save("packed.bmp"))
+  if (!vertex::RenderPacked(canvas.context, canvas.View(), true) ||
+      !canvas.Save("packed.bmp"))
   {
     return false;
   }
-
   const Image Reference = canvas.pixels;
   canvas.Clear();
-  if (!Render(canvas, FloatMesh, FloatVs, Ps) || !canvas.Save("float.bmp"))
+  if (!vertex::RenderPacked(canvas.context, canvas.View(), false) ||
+      !canvas.Save("float.bmp"))
   {
     return false;
   }
-
   const auto Same = [](Color a, Color b)
   {
     return a.r == b.r && a.g == b.g && a.b == b.b;
   };
-  const bool Equal = std::ranges::equal(Reference, canvas.pixels, Same);
-  std::printf("XY: %zu → %zu bytes/vertex; identical pixels: %s\n",
-              sizeof(Vec2), sizeof(Packed2), Equal ? "yes" : "no");
-  return Equal;
-}
-
-struct ArmInput
-{
-  Vec2 bindPosition;
-  uint8_t bone;
-};
-struct ArmOutput
-{
-  Vec4 clipPosition;
-  uint8_t bone;
-};
-struct ArmPixelInput
-{
-  USORALIS_INTERPOLATION(Flat) uint8_t bone;
-};
-struct BoneTransform
-{
-  Vec2 origin;  ///< 親ボーンに接続するワールド座標。
-  Vec2 along;   ///< 回転後のX軸。
-};
-struct Skeleton
-{
-  std::array<BoneTransform, 3> bones;
-};
-
-/// @brief バインド姿勢の頂点を指定ボーンで剛体変形する。
-ArmOutput SkinVertex(const ArmInput& in, const Skeleton& skeleton)
-{
-  const auto& bone = skeleton.bones[in.bone];
-  const Vec2 Across{-bone.along.y, bone.along.x};
-  const Vec2 World =
-      bone.origin + in.bindPosition.x * bone.along + in.bindPosition.y * Across;
-  constexpr float AspectCorrection = static_cast<float>(Height) / Width;
-  return {{World.x * AspectCorrection, World.y, 0, 1}, in.bone};
-}
-
-Color BonePixel(const ArmPixelInput& in, const Empty&)
-{
-  constexpr Color Colors[] = {{85, 212, 220}, {255, 162, 76}, {241, 93, 139}};
-  return Colors[in.bone];
+  return std::ranges::equal(Reference, canvas.pixels, Same);
 }
 
 bool AnimateArm(Canvas& canvas)
 {
-  constexpr float Upper = .66f, Lower = .59f, Hand = .30f;
-  const Vec2 Points[] = {
-      {-.07f, -.12f},         {Upper + .08f, -.10f}, {Upper + .08f, .10f},
-      {-.07f, .12f},          {-.08f, -.10f},        {Lower + .065f, -.078f},
-      {Lower + .065f, .078f}, {-.08f, .10f},         {-.05f, -.078f},
-      {Hand, -.125f},         {Hand, .065f},         {-.05f, .078f},
-  };
-  const uint8_t Bones[] = {0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2};
-  const uint16_t Indices[] = {0, 1, 2, 0, 2, 3,  4, 5,  6,
-                              4, 6, 7, 8, 9, 10, 8, 10, 11};
-  const Stream Streams[] = {SoA("bindPosition", Points), SoA("bone", Bones)};
-  const Mesh Geometry{Streams, Indices, 12};
-  constexpr auto Vs = MakeVertexShader<SkinVertex>();
-  const Empty Uniform{};
-  const auto Ps = MakePixelShader<BonePixel>()(Uniform);
-
-  Skeleton pose{};
-  Pipeline pipeline;
-  MeshBinding binding;
-  if (PreparePipeline(pipeline, Vs(pose), Ps) != DrawResult::Success ||
-      BindMesh(binding, pipeline, Geometry) != DrawResult::Success)
+  vertex::ArmScene scene;
+  if (!scene.Prepare())
   {
     return false;
   }
-
   constexpr int Frames = 12;
   for (int frame = 0; frame < Frames; ++frame)
   {
-    const float Time = static_cast<float>(frame) / (Frames - 1);
-    const float UpperAngle = -.15f + .7f * Time;
-    const float LowerAngle = UpperAngle + 1.52f * Time;
-    const float HandAngle = LowerAngle + .63f * Time;
-    const auto Direction = [](float angle)
-    {
-      return Vec2{std::cos(angle), std::sin(angle)};
-    };
-
-    // 肩→肘→手首の順に、親の終点を子の原点として使う。
-    auto& [upper, lower, hand] = pose.bones;
-    upper = {{-.66f, -.55f}, Direction(UpperAngle)};
-    lower = {upper.origin + Upper * upper.along, Direction(LowerAngle)};
-    hand = {lower.origin + Lower * lower.along, Direction(HandAngle)};
-
     canvas.Clear();
     char path[32];
     std::snprintf(path, sizeof(path), "arm_%02d.bmp", frame);
-    if (Draw(canvas.context, pipeline, binding, Vs(pose), Ps, canvas.View()) !=
-            DrawResult::Success ||
+    if (!scene.RenderFrame(canvas.context, canvas.View(),
+                           static_cast<float>(frame) / (Frames - 1)) ||
         !canvas.Save(path))
     {
       return false;
@@ -347,12 +210,11 @@ bool AnimateArm(Canvas& canvas)
   }
   return true;
 }
-}  // namespace app_demo
+}  // namespace
 
 /// @brief アプリ側の描画サンプルをコマンドで選ぶ。
 int main(int argc, char** argv)
 {
-  using namespace app_demo;
   static Canvas canvas;
   canvas.Clear();
   const std::string_view Mode = argc == 2 ? argv[1] : "";

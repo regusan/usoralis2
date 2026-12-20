@@ -1,5 +1,5 @@
+#include "../samples/mesh/MeshScene.hpp"
 #include "BmpWriter.hpp"
-#include "Scene.hpp"
 
 #include <iostream>
 #include <vector>
@@ -10,20 +10,7 @@ using namespace usoralis::example;
 /// @brief 実行入口。
 int main()
 {
-  // 同じシェーダーを使える、異なる属性構成のMeshを2個用意
-  const Vec2 PositionsA[] = {{-0.85f, -0.8f}, {0.85f, -0.8f}, {0, 0.85f}};
-  const Vec2 PositionsB[] = {
-      {-0.7f, -0.7f}, {0.7f, -0.7f}, {0.7f, 0.7f}, {-0.7f, 0.7f}};
-  const Uv UvA[] = {{0, 0}, {1, 0}, {0.5f, 1}};
-  const Uv UvB[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-  const float Unused[] = {1, 1, 1};
-  const uint16_t IndicesA[] = {0, 1, 2};
-  const uint16_t IndicesB[] = {0, 1, 2, 0, 2, 3};
-  const Stream StreamsA[] = {SoA("position", PositionsA), SoA("unused", Unused),
-                             SoA("uv", UvA)};
-  const Stream StreamsB[] = {SoA("uv", UvB), SoA("position", PositionsB)};
-  const Mesh MeshA{StreamsA, IndicesA, 3}, MeshB{StreamsB, IndicesB, 4};
-  const VertexUniform VsUniform{0, 2};
+  using namespace samples::mesh;
   const PixelUniform PsUniform{1};
 
   static RenderStorage<8192, 16> storage;
@@ -34,17 +21,11 @@ int main()
   const char* paths[] = {"mesh_a_uv.bmp", "mesh_a_lit.bmp", "mesh_b_lit.bmp"};
   for (int i = 0; i < 3; ++i)
   {
-    const Mesh& mesh = i == 2 ? MeshB : MeshA;
+    const auto Mesh = Geometry(i == 2);
     auto pixel = i == 0 ? PixelUv(PsUniform) : PixelLit(PsUniform);
     std::array<Color, Width * Height> targetPixels{};
     const BufferView Target{targetPixels, Width, Height, Width};
-    Pipeline pipeline;
-    MeshBinding binding;
-    const auto Vs = Vertex(VsUniform);
-    if (PreparePipeline(pipeline, Vs, pixel) != DrawResult::Success ||
-        BindMesh(binding, pipeline, mesh) != DrawResult::Success ||
-        Draw(context, pipeline, binding, Vs, pixel, Target) !=
-            DrawResult::Success)
+    if (RenderFrame(context, Mesh, pixel, Target) != DrawResult::Success)
     {
       std::cerr << "Draw failed\n";
       return 1;

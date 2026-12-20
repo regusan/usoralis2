@@ -1,6 +1,6 @@
 #include "Bunny.hpp"
+#include "../samples/bunny/BunnyScene.hpp"
 #include "BmpWriter.hpp"
-#include "BunnyScene.hpp"
 
 #include <chrono>
 #include <iostream>
@@ -12,6 +12,7 @@ namespace usoralis::example
 /// @brief 全解像度のBunnyを描画し、BMPを出力する。
 bool RenderBunny(float angle, const char* path)
 {
+  using namespace samples::bunny;
   constexpr int Width = 320, Height = 240;
   std::array<Color, Width * Height> targetPixels;
   std::array<uint16_t, Width * Height> depthValues;
@@ -34,17 +35,8 @@ bool RenderBunny(float angle, const char* path)
         const auto Vs = Vertex(vu);
         const auto Ps = Pixel(pu);
         const auto Start = std::chrono::steady_clock::now();
-        Pipeline pipeline;
-        MeshBinding binding;
-        result = PreparePipeline(pipeline, Vs, Ps);
-        if (result == DrawResult::Success)
-        {
-          result = BindMesh(binding, pipeline, mesh);
-        }
-        if (result == DrawResult::Success)
-        {
-          result = Draw(context, pipeline, binding, Vs, Ps, Target, &Depth);
-        }
+        DrawState state;
+        result = state.RenderFrame(context, mesh, 0, Vs, Ps, Target, Depth);
         elapsed = std::chrono::steady_clock::now() - Start;
       });
   if (result != DrawResult::Success)
