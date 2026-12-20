@@ -25,7 +25,7 @@ struct VqUvStep
 template <class Texel>
 class VqMipTextureView;
 
-/// @brief 8ビットのブロックIDと展開済み辞書を借用する読み取り専用ビュー。
+/// @brief 8ビットのブロックIDと直接色辞書を借用する読み取り専用ビュー。
 template <class Texel>
 class VqTextureView
 {
@@ -83,7 +83,7 @@ class VqTextureView
   const VqBlock<Texel>* dictionary_;
 };
 
-/// @brief 詰めたID面と、全ミップで共通の展開済みVQ辞書を借用する。
+/// @brief 詰めたID面と、全ミップで共通の直接色VQ辞書を借用する。
 template <class Texel>
 class VqMipTextureView
 {
@@ -131,7 +131,7 @@ class VqMipTextureView
   }
 
   /// @brief 描画側が指定したレベルの寸法とビューを返す。範囲外は空。
-  /// @note IDの再検査、辞書の展開、ピクセルごとの寸法計算はしない。
+  /// @note IDの再検査やピクセルごとの寸法計算はしない。
   [[nodiscard]] constexpr std::optional<LevelView> Level(std::size_t lod) const
   {
     if (lod >= levels_.size())
@@ -198,11 +198,11 @@ class VqMipTextureView
     {
       return n < 0.0f ? -n : n;
     };
-    const float u =
+    const float U =
         std::min(Magnitude(step.u), Cap) * static_cast<float>(baseWidth_);
-    const float v =
+    const float V =
         std::min(Magnitude(step.v), Cap) * static_cast<float>(baseHeight_);
-    return u >= Cap || v >= Cap ? Cap * Cap : u * u + v * v;
+    return U >= Cap || V >= Cap ? Cap * Cap : U * U + V * V;
   }
 
   /// @brief rho² = 2, 8, 32, ... が、LODを一つ粗くする境界。
@@ -244,42 +244,5 @@ class VqMipTextureView
   std::span<const BlockIds> levels_;
   const VqBlock<Texel>* dictionary_;
 };
-
-/// @brief
-/// 各パターン内の4色番号をパレットから解決する。失敗時は出力を変更しない。
-/// @note
-/// 入出力は重ねないこと。成功時は先頭のindexed.size()要素だけを書き換える。
-template <class Texel>
-[[nodiscard]] constexpr bool ExpandVqDictionary(
-    std::span<const VqBlock<std::uint8_t>> indexed,
-    std::span<const Texel> palette, std::span<VqBlock<Texel>> output)
-{
-  if (indexed.empty() || indexed.size() > 256 || palette.empty() ||
-      palette.size() > 256 || output.size() < indexed.size())
-  {
-    return false;
-  }
-  if (palette.size() < 256)
-  {
-    for (const auto& block : indexed)
-    {
-      for (const auto Index : block)
-      {
-        if (Index >= palette.size())
-        {
-          return false;
-        }
-      }
-    }
-  }
-  for (std::size_t i = 0; i < indexed.size(); ++i)
-  {
-    for (std::size_t j = 0; j < 4; ++j)
-    {
-      output[i][j] = palette[indexed[i][j]];
-    }
-  }
-  return true;
-}
 
 }  // namespace usoralis

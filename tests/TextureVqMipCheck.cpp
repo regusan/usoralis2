@@ -13,16 +13,12 @@ using usoralis::VqUvStep;
 using View = usoralis::VqMipTextureView<std::uint16_t>;
 using BlockIds = View::BlockIds;
 
-constexpr std::array<std::uint16_t, 8> Palette{10,  20,  30,  40,
-                                               100, 110, 120, 130};
-constexpr std::array<VqBlock<std::uint8_t>, 3> PaletteIds{
-    VqBlock<std::uint8_t>{0, 1, 2, 3}, {4, 5, 6, 7}, {3, 7, 1, 5}};
 constexpr std::array<VqBlock<std::uint16_t>, 3> Dictionary{
     VqBlock<std::uint16_t>{10, 20, 30, 40},
     {100, 110, 120, 130},
     {40, 130, 20, 110}};
 
-/// @brief 奇数寸法の端まで、直接色と間接色を同じレベル列・辞書から読む。
+/// @brief 奇数寸法の端まで、各レベルのID面と同じ直接色辞書から読む。
 constexpr bool CheckLevels()
 {
   constexpr std::array<std::uint8_t, 8> Ids{0, 1, 1, 0, 0, 1, 1, 2};
@@ -30,17 +26,9 @@ constexpr bool CheckLevels()
   const std::array<BlockIds, 3> Levels{IdBytes.first(6), IdBytes.subspan(6, 1),
                                        IdBytes.last(1)};
 
-  std::array<VqBlock<std::uint16_t>, 3> expanded{};
-  if (!usoralis::ExpandVqDictionary<std::uint16_t>(PaletteIds, Palette,
-                                                   expanded) ||
-      expanded != Dictionary)
-  {
-    return false;
-  }
   const auto Direct = View::Create(3, 5, Levels, Dictionary);
-  const auto Indexed = View::Create(3, 5, Levels, expanded);
-  if (!Direct || !Indexed || Direct->LevelCount() != Levels.size() ||
-      Indexed->LevelCount() != Levels.size() || Direct->Level(Levels.size()) ||
+  if (!Direct || Direct->LevelCount() != Levels.size() ||
+      Direct->Level(Levels.size()) ||
       Direct->Level(std::numeric_limits<std::size_t>::max()))
   {
     return false;
@@ -56,12 +44,9 @@ constexpr bool CheckLevels()
   const auto Base = Direct->Level(0);
   const auto Half = Direct->Level(1);
   const auto Last = Direct->Level(2);
-  const auto IndexedBase = Indexed->Level(0);
-  const auto IndexedHalf = Indexed->Level(1);
-  const auto IndexedLast = Indexed->Level(2);
-  if (!Base || !Half || !Last || !IndexedBase || !IndexedHalf || !IndexedLast ||
-      Base->width != 3 || Base->height != 5 || Half->width != 1 ||
-      Half->height != 2 || Last->width != 1 || Last->height != 1)
+  if (!Base || !Half || !Last || Base->width != 3 || Base->height != 5 ||
+      Half->width != 1 || Half->height != 2 || Last->width != 1 ||
+      Last->height != 1)
   {
     return false;
   }
@@ -69,18 +54,14 @@ constexpr bool CheckLevels()
   {
     for (std::size_t x = 0; x < Expected[y].size(); ++x)
     {
-      if (Base->texture.Fetch(x, y) != Expected[y][x] ||
-          IndexedBase->texture.Fetch(x, y) != Expected[y][x])
+      if (Base->texture.Fetch(x, y) != Expected[y][x])
       {
         return false;
       }
     }
   }
   return Half->texture.Fetch(0, 0) == 100 && Half->texture.Fetch(0, 1) == 120 &&
-         Last->texture.Fetch(0, 0) == 40 &&
-         IndexedHalf->texture.Fetch(0, 0) == 100 &&
-         IndexedHalf->texture.Fetch(0, 1) == 120 &&
-         IndexedLast->texture.Fetch(0, 0) == 40;
+         Last->texture.Fetch(0, 0) == 40;
 }
 
 /// @brief 片方だけ1画素の連鎖と、最大ID255が利用できる辞書を確認する。
