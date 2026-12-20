@@ -67,9 +67,28 @@ bool Triangle(Canvas& canvas)
 bool CompareTexture(Canvas& canvas)
 {
   const auto& Texture = vertex::LandingPad();
-  if (!SaveImage("texture_source.bmp", Texture.texels, vertex::Texture::Size,
-                 vertex::Texture::Size) ||
-      !vertex::RenderTexture(canvas.context, canvas.View(), Texture, true) ||
+  const auto Base = Texture.Level(0);
+  if (!Base)
+  {
+    return false;
+  }
+  // BMP用にランナーの既存画素領域へ読む。テクスチャの実体はVQのまま。
+  for (size_t y = 0; y < Base->height; ++y)
+  {
+    for (size_t x = 0; x < Base->width; ++x)
+    {
+      canvas.pixels[y * Base->width + x] =
+          vertex::ColorOf(Base->texture.Fetch(x, y));
+    }
+  }
+  if (!SaveImage("texture_source.bmp",
+                 std::span{canvas.pixels}.first(Base->width * Base->height),
+                 static_cast<int>(Base->width), static_cast<int>(Base->height)))
+  {
+    return false;
+  }
+  canvas.Clear();
+  if (!vertex::RenderTexture(canvas.context, canvas.View(), Texture, true) ||
       !canvas.Save("texture_perspective.bmp"))
   {
     return false;
@@ -97,7 +116,42 @@ bool CompareTexture(Canvas& canvas)
     }
     changed += a.r != b.r || a.g != b.g || a.b != b.b;
   }
-  return changed > 1000;
+  if (changed <= 1000)
+  {
+    return false;
+  }
+
+  constexpr int Side = 28;
+  constexpr Viewport Fine{Width / 3 - Side / 2, Height / 2 - Side / 2, Side,
+                          Side};
+  constexpr Viewport Auto{Width * 2 / 3 - Side / 2, Fine.y, Side, Side};
+  const auto Lod = Texture.SelectLevel({1.0f / Side, 0}, {0, 1.0f / Side});
+  canvas.Clear();
+  if (Lod != 1 ||
+      !vertex::RenderTextureSwatch(canvas.context, canvas.View(), Texture, Fine,
+                                   false) ||
+      !vertex::RenderTextureSwatch(canvas.context, canvas.View(), Texture, Auto,
+                                   true))
+  {
+    return false;
+  }
+  size_t changedMip = 0;
+  for (int y = 0; y < Side; ++y)
+  {
+    for (int x = 0; x < Side; ++x)
+    {
+      const auto A = canvas.pixels[(Fine.y + y) * Width + Fine.x + x];
+      const auto B = canvas.pixels[(Auto.y + y) * Width + Auto.x + x];
+      if (isBackground(A) || isBackground(B))
+      {
+        return false;
+      }
+      changedMip += A.r != B.r || A.g != B.g || A.b != B.b;
+    }
+  }
+  std::printf("VQ mip: 28x28 swatches, LOD 0 vs %zu, %zu changed pixels\n", Lod,
+              changedMip);
+  return changedMip > 100 && canvas.Save("texture_vq_minified.bmp");
 }
 
 bool ComparePacked(Canvas& canvas)

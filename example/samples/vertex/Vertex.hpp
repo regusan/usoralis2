@@ -1,10 +1,12 @@
 #pragma once
 
 #include <usoralis/Renderer.hpp>
+#include <usoralis/TextureVq.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <type_traits>
 
 namespace samples::vertex
 {
@@ -57,24 +59,37 @@ inline TexturedOut TextureVertex(const TexturedVertex& in, const Empty&)
   return {in.position, in.uv};
 }
 
-/// @brief 小さいアプリ内テクスチャから最近傍で読み出す。
-struct Texture
+inline constexpr int LandingPadSize = 64;
+using Texture = VqMipTextureView<Rgb565>;
+
+/// @brief ホスト向けにRGB565の見た目をRGB888へ広げる。
+constexpr Color ColorOf(Rgb565 pixel)
 {
-  static constexpr int Size = 64;
-  std::array<Color, Size * Size> texels;
+  const unsigned R = pixel.value >> 11;
+  const unsigned G = (pixel.value >> 5) & 63u;
+  const unsigned B = pixel.value & 31u;
+  return {static_cast<uint8_t>((R << 3) | (R >> 2)),
+          static_cast<uint8_t>((G << 2) | (G >> 4)),
+          static_cast<uint8_t>((B << 3) | (B >> 2))};
+}
 
-  Color Sample(Vec2 uv) const
-  {
-    const int X = std::clamp(static_cast<int>(uv.x * Size), 0, Size - 1);
-    const int Y = std::clamp(static_cast<int>(uv.y * Size), 0, Size - 1);
-    return texels[Y * Size + X];
-  }
-};
-
+/// @brief 選択済みミップから、圧縮されたままのブロックIDと実色辞書を読む。
 template <class Pixel, class In>
-Pixel TexturePixel(const In& in, const Texture& texture)
+Pixel TexturePixel(const In& in, const Texture::LevelView& texture)
 {
-  return Pixel{texture.Sample(in.uv)};
+  const int Width = static_cast<int>(texture.width);
+  const int Height = static_cast<int>(texture.height);
+  const int X = std::clamp(static_cast<int>(in.uv.x * Width), 0, Width - 1);
+  const int Y = std::clamp(static_cast<int>(in.uv.y * Height), 0, Height - 1);
+  const Rgb565 Texel = texture.texture.Fetch(X, Y);
+  if constexpr (std::is_same_v<Pixel, Rgb565>)
+  {
+    return Texel;
+  }
+  else
+  {
+    return Pixel{ColorOf(Texel)};
+  }
 }
 
 struct Packed2
@@ -151,7 +166,7 @@ Pixel BonePixel(const ArmPixelInput& in, const Empty&)
 }
 
 /// @brief .cppにあるサンプルアセットを参照する。
-Mesh TextureGeometry();
+Mesh TextureGeometry(bool screenAligned);
 Mesh PackedGeometry(bool packed);
 Mesh ArmGeometry();
 /// @brief UV方向を見分けられる着陸標識の静的なテクスチャを参照する。
@@ -162,30 +177,56 @@ Skeleton Pose(float time, float aspect);
 /// @brief 渡されたPS・ターゲット型を保ったまま、一つのメッシュを描く。
 template <class Pixel>
 bool Render(RenderContext& ctx, BufferView<Pixel> target, const Mesh& mesh,
-            BoundVertexShader vs, BoundPixelShader<Pixel> ps)
+            BoundVertexShader vs, BoundPixelShader<Pixel> ps,
+            const std::optional<Viewport>& viewport = std::nullopt)
 {
   Pipeline pipeline;
   MeshBinding binding;
   return PreparePipeline(pipeline, vs, ps) == DrawResult::Success &&
          BindMesh(binding, pipeline, mesh) == DrawResult::Success &&
-         Draw(ctx, pipeline, binding, vs, ps, target) == DrawResult::Success;
+         Draw(ctx, pipeline, binding, vs, ps, target, nullptr, viewport) ==
+             DrawResult::Success;
 }
-/// @brief 指定した補間モードで、ランナーが渡したテクスチャを描く。
+
+/// @brief 描画前にミップを束縛し、PSでは整数化と読み出しだけを行う。
 template <class Pixel>
 bool RenderTexture(RenderContext& ctx, BufferView<Pixel> target,
-                   const Texture& texture, bool perspective)
+                   const Texture& texture, bool perspective, size_t lod = 0,
+                   const std::optional<Viewport>& swatch = std::nullopt)
 {
+  const auto Level = texture.Level(lod);
+  if (!Level)
+  {
+    return false;
+  }
   const Empty Uniform{};
   const auto Vs = MakeVertexShader<TextureVertex>()(Uniform);
-  const auto Geometry = TextureGeometry();
+  const auto Geometry = TextureGeometry(swatch.has_value());
   return perspective
              ? Render(ctx, target, Geometry, Vs,
                       MakePixelShader<TexturePixel<Pixel, PerspectiveIn>>()(
-                          texture))
-             : Render(
-                   ctx, target, Geometry, Vs,
-                   MakePixelShader<TexturePixel<Pixel, LinearIn>>()(texture));
+                          *Level),
+                      swatch)
+             : Render(ctx, target, Geometry, Vs,
+                      MakePixelShader<TexturePixel<Pixel, LinearIn>>()(*Level),
+                      swatch);
 }
+
+/// @brief 正面から描く縮小見本。UVを1とする幅・高さからLODを一度選ぶ。
+template <class Pixel>
+bool RenderTextureSwatch(RenderContext& ctx, BufferView<Pixel> target,
+                         const Texture& texture, Viewport rect, bool automatic)
+{
+  if (rect.width <= 0 || rect.height <= 0)
+  {
+    return false;
+  }
+  const auto Lod = automatic ? texture.SelectLevel({1.0f / rect.width, 0},
+                                                   {0, 1.0f / rect.height})
+                             : 0u;
+  return RenderTexture(ctx, target, texture, false, Lod, rect);
+}
+
 /// @brief 固定小数点またはfloat頂点を使って同じ四角形を描く。
 template <class Pixel>
 bool RenderPacked(RenderContext& ctx, BufferView<Pixel> target, bool packed)

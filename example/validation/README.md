@@ -34,7 +34,7 @@ CTest では画像を `build/validation/output/<テスト名>/` に出力する�
 | 実行ファイルと引数 | 出力 | 確かめること |
 | --- | --- | --- |
 | `app_vertex_demo triangle` | `triangle.bmp` | パススルー VS、単色 PS、三角形1枚の最小構成。 |
-| `app_vertex_demo texture` | `texture_source.bmp`、`texture_perspective.bmp`、`texture_linear.bmp` | 斜めに見下ろす64×64の着陸標識。2枚の三角形で、同じ矢印と縁取りが透視補正の有無によりどう歪むか比較する。 |
+| `app_vertex_demo texture` | `texture_source.bmp`、`texture_perspective.bmp`、`texture_linear.bmp`、`texture_vq_minified.bmp` | 直接色2×2 VQの64×64着陸標識を透視／線形で比較。縮小画像は同じ28×28の見本で左がLOD 0固定、右がUV差から選ぶLOD 1。 |
 | `app_vertex_demo packed` | `packed.bmp`、`float.bmp` | XY を `int16_t × 2` に圧縮して VS で復元。XY の容量は8→4バイトで、同じ格子上の float 版と画素が一致する。 |
 | `octopus [--animate] [--pico] [--pigment]` | `octopus.bmp`・`octopus_rigid.bmp`・連番BMP（Pico相当の代表のみ接尾辞 `_pico`） | 8本の腕の2ボーンスキニングと剛体変形を比較。標準は4姿勢、`--animate` は3.2秒ループ用48姿勢。`--pigment` で姿勢を変えず色素胞風の模様だけを比較。 |
 | `app_vertex_demo arm` | `arm_00.bmp` ～ `arm_11.bmp` | 固定台、肩、肘、二股グリッパーのある組立用ロボットアーム。頂点は1本のボーンだけに追従し、材質は関節の姿勢と独立。 |

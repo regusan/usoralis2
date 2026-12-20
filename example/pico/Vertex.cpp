@@ -35,19 +35,37 @@ int main()
       sleep_ms(45);
     }
   }
-#else
-#if defined(SAMPLE_VERTEX_TEXTURE)
+#elif defined(SAMPLE_VERTEX_TEXTURE)
   const auto& Texture = vertex::LandingPad();
-#endif
+  constexpr int Side = 28;
+  constexpr Viewport Fine{LcdWidth / 3 - Side / 2, LcdHeight / 2 - Side / 2,
+                          Side, Side};
+  constexpr Viewport Auto{LcdWidth * 2 / 3 - Side / 2, Fine.y, Side, Side};
+  for (;;)
+  {
+    for (int frame = 0; frame < 3; ++frame)
+    {
+      pixels.fill(Background);
+      const bool ok = frame == 2 ? vertex::RenderTextureSwatch(
+                                       context, Target, Texture, Fine, false) &&
+                                       vertex::RenderTextureSwatch(
+                                           context, Target, Texture, Auto, true)
+                                 : vertex::RenderTexture(context, Target,
+                                                         Texture, frame == 0);
+      if (!ok)
+      {
+        return 1;
+      }
+      display.Present(pixels);
+      sleep_ms(frame == 2 ? 2300 : 1500);
+    }
+  }
+#else
   bool first = true;
   for (;;)
   {
     pixels.fill(Background);
-#if defined(SAMPLE_VERTEX_TEXTURE)
-    if (!vertex::RenderTexture(context, Target, Texture, first))
-#else
     if (!vertex::RenderPacked(context, Target, first))
-#endif
     {
       return 1;
     }

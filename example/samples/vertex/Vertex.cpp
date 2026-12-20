@@ -9,7 +9,7 @@ namespace
 constexpr float Upper = .75f, Lower = .66f;
 }  // namespace
 
-Mesh TextureGeometry()
+Mesh TextureGeometry(bool screenAligned)
 {
   // 近辺はw=1、遠辺はw=2.6。同じ平面を構成する二枚の三角形。
   static constexpr float Far = 2.6f;
@@ -19,62 +19,165 @@ Mesh TextureGeometry()
                                        {-.68f, .68f * Far, 0, Far}};
   static constexpr Vec2 Uvs[] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
   static constexpr uint16_t Indices[] = {0, 1, 2, 0, 2, 3};
+  static constexpr Vec4 Rectangle[] = {
+      {-1, -1, 0, 1}, {1, -1, 0, 1}, {1, 1, 0, 1}, {-1, 1, 0, 1}};
   static const Stream Streams[] = {SoA("position", Positions), SoA("uv", Uvs)};
-  return {Streams, Indices, 4};
+  static const Stream SwatchStreams[] = {SoA("position", Rectangle),
+                                         SoA("uv", Uvs)};
+  return screenAligned ? Mesh{SwatchStreams, Indices, 4}
+                       : Mesh{Streams, Indices, 4};
 }
+
+namespace
+{
+consteval auto PadSource()
+{
+  std::array<Color, LandingPadSize * LandingPadSize> texels{};
+  for (int y = 0; y < LandingPadSize; ++y)
+  {
+    for (int x = 0; x < LandingPadSize; ++x)
+    {
+      // 着陸標識。左右の異なる縁取り、前進矢印、接地帯でUV歪みを比較する。
+      const int edge = std::min({x, y, 63 - x, 63 - y});
+      Color ink = ((x / 8 + y / 8) & 1) ? Color{54, 80, 90} : Color{46, 70, 81};
+      if (x % 16 == 0 || y % 16 == 0)
+      {
+        ink = {32, 52, 65};
+      }
+      if (edge < 2)
+      {
+        ink = {26, 43, 51};
+      }
+      else if (edge < 5)
+      {
+        ink = (x + y) % 10 < 6 ? Color{255, 188, 73} : Color{79, 65, 54};
+      }
+      else if (x == 7 || x == 56)
+      {
+        ink = x == 7 ? Color{73, 221, 191} : Color{242, 146, 66};
+      }
+      const int dx = x - 32;
+      const int dy = y - 29;
+      const int r2 = dx * dx + dy * dy;
+      if (r2 >= 15 * 15 && r2 <= 18 * 18)
+      {
+        ink = {209, 231, 216};
+      }
+      if ((dy >= -11 && dy <= 0 && std::abs(dx) <= dy + 11) ||
+          (dy >= 0 && dy <= 11 && std::abs(dx) <= 3))
+      {
+        ink = {84, 236, 198};
+      }
+      if (y >= 50 && y <= 55 && x >= 13 && x <= 51 && (x - 13) % 8 < 4)
+      {
+        ink = {247, 222, 166};
+      }
+      texels[y * LandingPadSize + x] = ink;
+    }
+  }
+  return texels;
+}
+
+constexpr int HalfSize = LandingPadSize / 2;
+constexpr size_t BaseIds = LandingPadSize * LandingPadSize / 4;
+constexpr size_t HalfIds = HalfSize * HalfSize / 4;
+
+/// @brief 64²の元絵と32²の面積平均から共通の直接色辞書を作る。
+consteval auto EncodeLandingPad()
+{
+  struct Encoded
+  {
+    std::array<VqBlock<Rgb565>, 256> dictionary{};
+    std::array<uint8_t, BaseIds + HalfIds> ids{};
+    size_t count = 0;
+    bool full = false;
+  };
+  const auto Source = PadSource();
+  std::array<Color, HalfSize * HalfSize> half{};
+  for (int y = 0; y < HalfSize; ++y)
+  {
+    for (int x = 0; x < HalfSize; ++x)
+    {
+      const auto First = (2 * y) * LandingPadSize + 2 * x;
+      const auto Average = [&]<auto Channel>()
+      {
+        const unsigned sum = Source[First].*Channel +
+                             Source[First + 1].*Channel +
+                             Source[First + LandingPadSize].*Channel +
+                             Source[First + LandingPadSize + 1].*Channel;
+        return static_cast<uint8_t>((sum + 2u) / 4u);
+      };
+      half[y * HalfSize + x] = {Average.operator()<&Color::r>(),
+                                Average.operator()<&Color::g>(),
+                                Average.operator()<&Color::b>()};
+    }
+  }
+  Encoded out;
+  size_t cursor = 0;
+  const auto encode = [&](std::span<const Color> image, int side)
+  {
+    for (int y = 0; y < side; y += 2)
+    {
+      for (int x = 0; x < side; x += 2)
+      {
+        const auto I = y * side + x;
+        const VqBlock<Rgb565> Block{Rgb565{image[I]}, Rgb565{image[I + 1]},
+                                    Rgb565{image[I + side]},
+                                    Rgb565{image[I + side + 1]}};
+        size_t id = 0;
+        for (; id < out.count; ++id)
+        {
+          const auto& entry = out.dictionary[id];
+          if (entry[0].value == Block[0].value &&
+              entry[1].value == Block[1].value &&
+              entry[2].value == Block[2].value &&
+              entry[3].value == Block[3].value)
+          {
+            break;
+          }
+        }
+        if (id == out.dictionary.size())
+        {
+          out.full = true;
+          return;
+        }
+        if (id == out.count)
+        {
+          out.dictionary[out.count++] = Block;
+        }
+        out.ids[cursor++] = static_cast<uint8_t>(id);
+      }
+    }
+  };
+  encode(Source, LandingPadSize);
+  if (!out.full)
+  {
+    encode(half, HalfSize);
+  }
+  return out;
+}
+}  // namespace
 
 const Texture& LandingPad()
 {
-  static constexpr Texture Pad = []
+  constexpr auto Encoded = EncodeLandingPad();
+  static_assert(!Encoded.full && Encoded.count == 238);
+  // 実行時に保持するのは使った辞書とID面だけ。64²の元絵はバイナリに置かない。
+  static constexpr auto Dictionary = [&]
   {
-    Texture texture{};
-    for (int y = 0; y < Texture::Size; ++y)
-    {
-      for (int x = 0; x < Texture::Size; ++x)
-      {
-        // 着陸標識。左右の異なる縁取り、前進矢印、接地帯でUV歪みを比較する。
-        const int edge = std::min({x, y, 63 - x, 63 - y});
-        Color ink =
-            ((x / 8 + y / 8) & 1) ? Color{54, 80, 90} : Color{46, 70, 81};
-        if (x % 16 == 0 || y % 16 == 0)
-        {
-          ink = {32, 52, 65};
-        }
-        if (edge < 2)
-        {
-          ink = {26, 43, 51};
-        }
-        else if (edge < 5)
-        {
-          ink = (x + y) % 10 < 6 ? Color{255, 188, 73} : Color{79, 65, 54};
-        }
-        else if (x == 7 || x == 56)
-        {
-          ink = x == 7 ? Color{73, 221, 191} : Color{242, 146, 66};
-        }
-        const int dx = x - 32;
-        const int dy = y - 29;
-        const int r2 = dx * dx + dy * dy;
-        if (r2 >= 15 * 15 && r2 <= 18 * 18)
-        {
-          ink = {209, 231, 216};
-        }
-        if ((dy >= -11 && dy <= 0 && std::abs(dx) <= dy + 11) ||
-            (dy >= 0 && dy <= 11 && std::abs(dx) <= 3))
-        {
-          ink = {84, 236, 198};
-        }
-        if (y >= 50 && y <= 55 && x >= 13 && x <= 51 && (x - 13) % 8 < 4)
-        {
-          ink = {247, 222, 166};
-        }
-        texture.texels[y * Texture::Size + x] = ink;
-      }
-    }
-    return texture;
+    std::array<VqBlock<Rgb565>, Encoded.count> out{};
+    std::copy_n(Encoded.dictionary.begin(), Encoded.count, out.begin());
+    return out;
   }();
-  return Pad;
+  static constexpr auto Ids = Encoded.ids;
+  static constexpr Texture::BlockIds Bytes{Ids};
+  static constexpr std::array Levels{Bytes.first(BaseIds), Bytes.last(HalfIds)};
+  static constexpr auto Pad =
+      Texture::Create(LandingPadSize, LandingPadSize, Levels, Dictionary);
+  static_assert(Pad.has_value());
+  return *Pad;
 }
+
 Mesh PackedGeometry(bool packed)
 {
   static constexpr Packed2 Points[] = {
