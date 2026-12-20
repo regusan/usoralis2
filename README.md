@@ -45,3 +45,32 @@ const auto result = Draw(context, pipeline, binding, vs, ps, colorView, &depthVi
 頂点・Indexの実体はMeshBindingを利用する間保持する。構成を変更したら再バインドする。UniformはDrawごとに差し替え可能。同じ作業領域は逐次Drawで共有でき、並列Drawには別々の領域が必要。作業領域不足は`DrawResult::InsufficientWorkspace`を返す。
 
 ビルド方法は[BUILD.md](BUILD.md)を参照。
+
+## 2×2 VQテクスチャ
+
+任意のシェーダーから `<usoralis/TextureVq.hpp>` を個別に使用できる。レンダラーや表示先に形式を追加する必要はない。直接色版と間接色版でID面は共通。各2×2ブロックに1バイトのパターンIDを持ち、行優先で並べる。必要なID数は `ceil(width/2) × ceil(height/2)`。端が奇数のときは外側のテクセルを読まない。
+
+| ロード元 | 1パターンの内容（左上・右上・左下・右下） | RGB565・全256パターンの辞書サイズ |
+| --- | --- | --- |
+| 直接色 | RGB565 × 4 | 2,048 B。そのまま参照できる |
+| 間接色 | パレットの色番号（8 bit）× 4 | 1,024 B ＋ パレット2〜512 B（1〜256色） |
+
+色数とパターン数は独立。それぞれ1〜256で、番号255も使用可能。間接版はロード時に呼出側が用意した `VqBlock<Rgb565>` 配列に辞書だけを展開する（最大2,048 B）。画像全体の展開やヒープ確保はない。直接版・間接版とも描画時は「ブロックID → 辞書内のテクセル」の同じ経路で、パレットを引き直さない。
+
+```cpp
+using namespace usoralis;
+// 直接色の辞書を使う場合は expanded の代わりにその辞書を直接 Create に渡す。
+std::array<VqBlock<Rgb565>, 256> expanded;
+if (!ExpandVqDictionary<Rgb565>(indexBlocks, palette, expanded))
+{
+  return;
+}
+auto texture = VqTextureView<Rgb565>::Create(
+    width, height, ids, std::span(expanded).first(indexBlocks.size()));
+if (texture)
+{
+  auto texel = texture->Fetch(x, y);  // x < width、y < height
+}
+```
+
+`ids` と実行時の辞書はビューの使用中、内容を変更せず保持する。入力は型付き配列（RGB565 は `<usoralis/PixelFormats.hpp>`）であり、ファイルヘッダーやバイトオーダーは規定しない。UVの変換・wrap/clamp・フィルタとオフラインの辞書生成は呼出側の責務。
