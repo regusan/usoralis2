@@ -74,3 +74,37 @@ if (texture)
 ```
 
 `ids` と実行時の辞書はビューの使用中、内容を変更せず保持する。入力は型付き配列（RGB565 は `<usoralis/PixelFormats.hpp>`）であり、ファイルヘッダーやバイトオーダーは規定しない。UVの変換・wrap/clamp・フィルタとオフラインの辞書生成は呼出側の責務。
+
+### ミップマップとLOD選択
+
+`VqMipTextureView<Texel>` は、レベル0の寸法、レベルごとのブロックID面、全レベル共通の
+展開済み辞書を参照する。各軸の次の寸法は `max(1, 寸法 / 2)`（整数の切り捨て）。
+途中で終えてもよい。ID面のサイズは `ceil(width/2) × ceil(height/2)` バイトちょうどで、
+行パディングはない。各段は同じ配列の部分ビューでも別の配列でもよい。
+
+```cpp
+const VqMipTextureView<Rgb565>::BlockIds levels[] = {
+    baseIds, // 3 × 5 テクセル: 2 × 3 ID
+    halfIds, // 1 × 2 テクセル: 1 ID
+    lastIds, // 1 × 1 テクセル: 1 ID
+};
+if (const auto mip = VqMipTextureView<Rgb565>::Create(3, 5, levels, dictionary))
+{
+  const auto lod = mip->SelectLevel({duDx, dvDx}, {duDy, dvDy});
+  if (const auto level = mip->Level(lod)) // 手動でレベル番号を渡してもよい。
+  {
+    // 範囲内のUVを level->width と height で整数座標に変換して参照。
+    auto texel = level->texture.Fetch(0, 0);
+  }
+}
+```
+
+`SelectLevel` は画面で右と下に1画素進んだときの正規化UV差を受け取る。
+元画像のテクセル単位に変換した2つの差の長さのうち、大きい方を `rho` とし、
+`round(log2(rho))` を用意したレベル範囲に収める。中間では粗い方を選ぶ。
+Mip番号を求めるための平方根や対数の呼び出しは不要。NaNを含む入力はレベル0、
+無限大を含みNaNがない入力は最後のレベル。1段しかなければ常に0。
+
+勾配の算出、ミップ画像や辞書の生成、異方性・段間のフィルタは行わない。三角形や走査行で
+1回だけ選ぶか、画素ごとに選ぶかは呼出側が決める。`Level()` はIDの再検査や再展開をせず、
+範囲外なら何も返さない。レベル表・各ID面・辞書は使用中に変更せず保持する。
