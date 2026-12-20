@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <samples/Rgb8.hpp>
+#include <samples/SampleError.hpp>
 #include <stdexcept>
 #include <usoralis/Renderer.hpp>
 #include <vector>
@@ -25,7 +26,7 @@ struct Level
 };
 
 /// @brief オクルーダーの深度から保守的な最大値ピラミッドを作る。
-std::vector<Level> BuildHiZ(const DepthBufferView& z);
+std::vector<Level> BuildHiZ(const DepthBufferView& z, int cell = 1);
 
 /// @brief 矩形全域の深度を上から検査する。穴や同値はカリングしない。
 inline bool Occluded(std::span<const Level> levels, Box box, uint16_t nearest,
@@ -100,8 +101,9 @@ inline Vec4 ToClip(float x, float y, float z, int width, int height)
 }
 
 /// @brief メッシュレット相当の独立した局所メッシュを一つ描画する。
+template <auto Ps = Pixel, class Target>
 inline void Submit(const Cluster& c, RenderContext& context,
-                   const Pipeline& pipe, BufferView<Rgb8> image,
+                   const Pipeline& pipe, BufferView<Target> image,
                    const DepthBufferView& depth)
 {
   const float X0 = static_cast<float>(c.box.x0);
@@ -122,10 +124,9 @@ inline void Submit(const Cluster& c, RenderContext& context,
   MeshBinding mesh;
   if (BindMesh(mesh, pipe, Geometry) != DrawResult::Success ||
       Draw(context, pipe, mesh, MakeVertexShader<Vertex>()(State),
-           MakePixelShader<Pixel>()(State), image,
-           &depth) != DrawResult::Success)
+           MakePixelShader<Ps>()(State), image, &depth) != DrawResult::Success)
   {
-    throw std::runtime_error("draw failed");
+    Fail<std::runtime_error>("draw failed");
   }
 }
 /// @brief 比較参照とHi-Zで間引いた描画を同じ入力で行う。

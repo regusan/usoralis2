@@ -150,19 +150,20 @@ inline std::optional<Rgb8> ShadeVisible(const FragmentInput& in,
 }
 
 /// @brief 切り抜き付き深度プリパス。通過した画素に可視マスクを書く。
-inline bool Prepass(RenderContext& context, BufferView<Rgb8> mask,
+template <auto Ps = Mark, class Pixel>
+inline bool Prepass(RenderContext& context, BufferView<Pixel> mask,
                     const DepthBufferView& depth)
 {
   const auto submit = [&](const Pipeline& pipeline, const MeshBinding& binding,
-                          BoundVertexShader vs, BoundPixelShader<Rgb8> ps,
-                          BufferView<Rgb8> target)
+                          BoundVertexShader vs, BoundPixelShader<Pixel> ps,
+                          BufferView<Pixel> target)
   {
     return Draw(context, pipeline, binding, vs, ps, target, &depth,
                 std::nullopt, DepthState{DepthCompare::Less, true});
   };
   for (std::size_t layer = Layers.size(); layer > 0; --layer)
   {
-    if (!RenderLayer<Mark>(layer - 1, mask, submit))
+    if (!RenderLayer<Ps>(layer - 1, mask, submit))
     {
       return false;
     }
@@ -171,19 +172,20 @@ inline bool Prepass(RenderContext& context, BufferView<Rgb8> mask,
 }
 
 /// @brief プリパスと等しい深度に限って描画し、深度は更新しない。
-inline bool ColorPass(RenderContext& context, BufferView<Rgb8> color,
+template <auto Ps = ShadeVisible, class Pixel>
+inline bool ColorPass(RenderContext& context, BufferView<Pixel> color,
                       const DepthBufferView& depth, std::size_t& shadeCalls)
 {
   const auto submit = [&](const Pipeline& pipeline, const MeshBinding& binding,
-                          BoundVertexShader vs, BoundPixelShader<Rgb8> ps,
-                          BufferView<Rgb8> target)
+                          BoundVertexShader vs, BoundPixelShader<Pixel> ps,
+                          BufferView<Pixel> target)
   {
     return Draw(context, pipeline, binding, vs, ps, target, &depth,
                 std::nullopt, DepthState{DepthCompare::Equal, false});
   };
   for (std::size_t layer = 0; layer < Layers.size(); ++layer)
   {
-    if (!RenderLayer<ShadeVisible>(layer, color, submit, &shadeCalls))
+    if (!RenderLayer<Ps>(layer, color, submit, &shadeCalls))
     {
       return false;
     }

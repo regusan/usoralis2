@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <glm/geometric.hpp>
+#include <optional>
 #include <usoralis/Renderer.hpp>
 
 namespace samples::composition
@@ -26,7 +27,8 @@ inline PositionOut Vertex(const PositionIn& in, const Empty&)
 {
   return {in.clip};
 }
-inline Color Solid(const Empty&, const Color& color)
+template <class Pixel>
+inline Pixel Solid(const Empty&, const Pixel& color)
 {
   return color;
 }
@@ -38,8 +40,12 @@ inline Quad Panel(float x0, float y0, float x1, float y1, float z0, float z1)
 }
 
 /// @brief 四角形を公開APIだけで描画する。
-inline bool DrawPanel(RenderContext& context, const Quad& quad, Color color,
-                      BufferView<Color> target, DepthBufferView depth)
+template <class Pixel>
+inline bool DrawPanelPixel(RenderContext& context, const Quad& quad,
+                           Pixel color, BufferView<Pixel> target,
+                           DepthBufferView depth,
+                           std::optional<Viewport> viewport = std::nullopt,
+                           DepthState depthState = {})
 {
   const Vec4 Clips[] = {quad[0], quad[1], quad[2], quad[3]};
   const uint16_t Indices[] = {0, 1, 2, 0, 2, 3};
@@ -47,13 +53,21 @@ inline bool DrawPanel(RenderContext& context, const Quad& quad, Color color,
   const Mesh Geometry{Streams, Indices, 4};
   const Empty Uniform{};
   const auto Vs = MakeVertexShader<Vertex>()(Uniform);
-  const auto Ps = MakePixelShader<Solid>()(color);
+  const auto Ps = MakePixelShader<Solid<Pixel>>()(color);
   Pipeline pipeline;
   MeshBinding binding;
   return PreparePipeline(pipeline, Vs, Ps) == DrawResult::Success &&
          BindMesh(binding, pipeline, Geometry) == DrawResult::Success &&
-         Draw(context, pipeline, binding, Vs, Ps, target, &depth) ==
-             DrawResult::Success;
+         Draw(context, pipeline, binding, Vs, Ps, target, &depth, viewport,
+              depthState) == DrawResult::Success;
+}
+
+/// @brief 素材色をアプリで対象の画素型へ変換して描く。
+template <class Pixel>
+inline bool DrawPanel(RenderContext& context, const Quad& quad, Color color,
+                      BufferView<Pixel> target, DepthBufferView depth)
+{
+  return DrawPanelPixel(context, quad, Pixel(color), target, depth);
 }
 
 inline Color Mix(Color a, Color b, float alpha)
@@ -65,9 +79,24 @@ inline Color Mix(Color a, Color b, float alpha)
   return {MixChannel(a.r, b.r), MixChannel(a.g, b.g), MixChannel(a.b, b.b)};
 }
 
+/// @brief RGB565を必要な画素だけRGB888に展開し、合成して戻す。
+inline Rgb565 BlendPixel(Rgb565 dst, Color src, float alpha)
+{
+  const Color Dst{static_cast<uint8_t>(((dst.value >> 11) & 31u) * 255u / 31u),
+                  static_cast<uint8_t>(((dst.value >> 5) & 63u) * 255u / 63u),
+                  static_cast<uint8_t>((dst.value & 31u) * 255u / 31u)};
+  return Rgb565{Mix(Dst, src, alpha)};
+}
+
+inline Color BlendPixel(Color dst, Color src, float alpha)
+{
+  return Mix(dst, src, alpha);
+}
+
 /// @brief 不透明面を描き、後段で位置の復元に使うD16を残す。
+template <class Pixel>
 inline bool RenderDecalReceivers(RenderContext& context,
-                                 BufferView<Color> target,
+                                 BufferView<Pixel> target,
                                  DepthBufferView depth)
 {
   return DrawPanel(context, Panel(-.94f, -.68f, -.10f, .64f, .38f, .02f),
@@ -79,7 +108,8 @@ inline bool RenderDecalReceivers(RenderContext& context,
 }
 
 /// @brief 同寸法の色・深度ビューに投影デカールを合成する。戻り値は変更画素数。
-inline int ProjectDecal(BufferView<Color> target, DepthBufferView depth)
+template <class Pixel>
+inline int ProjectDecal(BufferView<Pixel> target, DepthBufferView depth)
 {
   int projected = 0;
   for (int y = 0; y < target.height; ++y)
@@ -104,7 +134,7 @@ inline int ProjectDecal(BufferView<Color> target, DepthBufferView depth)
                         (R < .53f && std::abs(Uv.x + Uv.y * .52f) < .15f);
       if (World.z >= -.05f && World.z <= .65f && Logo)
       {
-        target.pixels[I] = Mix(target.pixels[I], {121, 254, 218}, .84f);
+        target.pixels[I] = BlendPixel(target.pixels[I], {121, 254, 218}, .84f);
         ++projected;
       }
     }
@@ -118,6 +148,52 @@ struct Layer
   Color color;
   float z;
 };
+
+/// @brief 奥から手前の透明面を帯ごとに合成し、不透明深度は保持する。
+inline bool BlendLayersInBands(RenderContext& context,
+                               std::span<const Layer> layers,
+                               BufferView<Rgb565> canvas,
+                               DepthBufferView opaqueDepth,
+                               BufferView<uint8_t> coverage)
+{
+  if (coverage.width != canvas.width || coverage.height <= 0 ||
+      coverage.stride != static_cast<size_t>(coverage.width) ||
+      canvas.width != opaqueDepth.width || canvas.height != opaqueDepth.height)
+  {
+    return false;
+  }
+  for (int top = 0; top < canvas.height; top += coverage.height)
+  {
+    const int Rows = std::min(coverage.height, canvas.height - top);
+    const BufferView Mask{coverage.pixels, coverage.width, Rows,
+                          coverage.stride};
+    const DepthBufferView Depth{
+        opaqueDepth.pixels.subspan(top * opaqueDepth.stride), canvas.width,
+        Rows, opaqueDepth.stride};
+    const Viewport Region{0, -top, canvas.width, canvas.height};
+    for (const auto& layer : layers)
+    {
+      std::fill_n(Mask.pixels.begin(), Rows * Mask.stride, uint8_t{0});
+      if (!DrawPanelPixel(context, layer.quad, uint8_t{1}, Mask, Depth, Region,
+                          {DepthCompare::Less, false}))
+      {
+        return false;
+      }
+      for (int y = 0; y < Rows; ++y)
+      {
+        for (int x = 0; x < canvas.width; ++x)
+        {
+          if (Mask.pixels[y * Mask.stride + x] != 0)
+          {
+            auto& pixel = canvas.pixels[(top + y) * canvas.stride + x];
+            pixel = BlendPixel(pixel, layer.color, .56f);
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
 
 /// @brief 透明面を指定順に合成する。各ビューは同じ論理寸法を持つ。
 inline bool BlendLayers(RenderContext& context,

@@ -23,4 +23,21 @@ void Geometry::Gem(Vec2 center, Vec2 scale, float front, uint32_t id)
     }
   }
 }
+Mesh Geometry::View(std::array<Stream, 3>& streams) const
+{
+  streams = {SoA("position", positions), SoA("normal", normals),
+             SoA("id", ids)};
+  const auto Count = static_cast<std::size_t>(used);
+  return {streams, std::span{indices}.first(Count), Count};
+}
+
+Geometry MakeScene()
+{
+  Geometry geometry;
+  // 奥→手前→その中間の順で描き、描画順ではなく深度でIDが決まる。
+  geometry.Gem({-.37f, .15f}, {.44f, .65f}, .38f, Coral);
+  geometry.Gem({.32f, .12f}, {.49f, .57f}, -.26f, Cyan);
+  geometry.Gem({-.03f, -.31f}, {.34f, .44f}, .06f, Gold);
+  return geometry;
+}
 }  // namespace samples::deferred

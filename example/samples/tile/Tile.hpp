@@ -1,6 +1,7 @@
 #pragma once
 
 #include <samples/Rgb8.hpp>
+#include <samples/SampleError.hpp>
 #include <usoralis/Renderer.hpp>
 
 #include <algorithm>
@@ -68,7 +69,7 @@ void Submit(const Triangle& t, RenderContext& context, const Pipeline& pipeline,
            MakePixelShader<Ps>()(material), color, &depth,
            viewport) != DrawResult::Success)
   {
-    throw std::runtime_error("draw failed");
+    Fail<std::runtime_error>("draw failed");
   }
 }
 

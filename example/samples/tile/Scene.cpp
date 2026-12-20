@@ -39,7 +39,7 @@ BinList BuildBins(std::span<const Triangle> scene, int width, int height,
 {
   if (width <= 0 || height <= 0 || side <= 0)
   {
-    throw std::invalid_argument("positive tile and frame extents required");
+    Fail<std::invalid_argument>("positive tile and frame extents required");
   }
   const int nx = 1 + (width - 1) / side;
   std::vector<std::vector<std::size_t>> bins(static_cast<std::size_t>(nx) *

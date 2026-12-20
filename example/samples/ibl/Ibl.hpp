@@ -11,7 +11,7 @@
 namespace samples::ibl
 {
 using namespace usoralis;
-constexpr int FaceSize = 32, Levels = 5;
+constexpr int Levels = 5;
 
 /// @brief 主軸から面を選び、面内の座標を[-1, 1]に求める。
 struct CubeAddress
@@ -46,7 +46,8 @@ inline Vec3 FaceDirection(int face, Vec2 uv)
 }
 
 /// @brief 6面の環境マップと、粗さごとに拡散した簡易反射マップ。
-struct Environment
+template <int FaceSize>
+struct EnvironmentMap
 {
   using Face = std::array<Vec3, FaceSize * FaceSize>;
   std::array<std::array<Face, 6>, Levels> maps;
@@ -84,6 +85,9 @@ struct Environment
   }
 };
 
+using Environment = EnvironmentMap<32>;
+using CompactEnvironment = EnvironmentMap<16>;
+
 inline Color Tonemap(Vec3 linear)
 {
   const Vec3 Mapped = linear / (Vec3{1} + linear);
@@ -112,13 +116,16 @@ struct Transform
   float radius;
   float aspect;
 };
-struct Material
+template <class EnvironmentType>
+struct MaterialFor
 {
-  const Environment* env;
+  const EnvironmentType* env;
   Vec3 baseColor;
   float roughness;
   float metalness;
 };
+
+using Material = MaterialFor<Environment>;
 
 inline SphereOut SphereVertex(const SphereIn& in, const Transform& transform)
 {
@@ -127,7 +134,9 @@ inline SphereOut SphereVertex(const SphereIn& in, const Transform& transform)
 }
 
 /// @brief 法線と反射方向から環境の拡散・鏡面成分を読む。
-inline Color SpherePixel(const SurfaceIn& in, const Material& material)
+template <class EnvironmentType>
+inline Color ShadeSphere(const SurfaceIn& in,
+                         const MaterialFor<EnvironmentType>& material)
 {
   const Vec3 N = glm::normalize(in.normal);
   constexpr Vec3 ToEye{0, 0, -1};
@@ -135,12 +144,17 @@ inline Color SpherePixel(const SurfaceIn& in, const Material& material)
   const float NoV = std::max(0.0f, glm::dot(N, ToEye));
   const Vec3 F0 = glm::mix(Vec3{.04f}, material.baseColor, material.metalness);
   const Vec3 Fresnel = F0 + (Vec3{1} - F0) * std::pow(1 - NoV, 5.0f);
-  const Vec3 Diffuse = Environment::Sample(material.env->irradiance, N);
+  const Vec3 Diffuse = EnvironmentType::Sample(material.env->irradiance, N);
   const Vec3 Specular =
       material.env->Reflection(Reflection, material.roughness);
   return Tonemap(Diffuse * material.baseColor * (1 - material.metalness) *
                      (Vec3{1} - Fresnel) +
                  Specular * Fresnel);
+}
+
+inline Color SpherePixel(const SurfaceIn& in, const Material& material)
+{
+  return ShadeSphere(in, material);
 }
 
 /// @brief アプリ側が組み立てて保持する球メッシュ。
@@ -169,8 +183,8 @@ bool HasSpace(BufferView<Pixel> target)
 
 /// @brief
 /// 呼び出し側のPS・対象ビューにIBLの材質球を描く。深度クリアは呼び出し側。
-template <class Pixel, class Encode, class Shader>
-bool RenderScene(const Environment& env, const SphereGeometry& geometry,
+template <class EnvironmentType, class Pixel, class Encode, class Shader>
+bool RenderScene(const EnvironmentType& env, const SphereGeometry& geometry,
                  RenderContext& context, BufferView<Pixel> target,
                  const DepthBufferView& depthTarget, Encode encode,
                  Shader shader)
@@ -187,35 +201,42 @@ bool RenderScene(const Environment& env, const SphereGeometry& geometry,
     {
       const Vec2 Uv{(2.0f * x - Width) / Height, 1 - 2.0f * y / Height};
       const Vec3 Direction = glm::normalize(Vec3{Uv.x * .35f, Uv.y * .35f, 1});
-      target.pixels[y * target.stride + x] =
-          encode(Tonemap(.13f * Environment::Sample(env.maps[0], Direction)));
+      target.pixels[y * target.stride + x] = encode(
+          Tonemap(.13f * EnvironmentType::Sample(env.maps[0], Direction)));
     }
   }
   const Stream Streams[] = {SoA("normal", geometry.positions)};
   const Mesh Geometry{Streams, geometry.indices, std::size(geometry.positions)};
   const float Aspect = float(Height) / Width;
   constexpr auto Vs = MakeVertexShader<SphereVertex>();
-  const Transform Placed[] = {
+  Transform placed[] = {
       {{-1.21f, .27f}, .35f, Aspect}, {{-.40f, .27f}, .35f, Aspect},
       {{.40f, .27f}, .35f, Aspect},   {{1.21f, .27f}, .35f, Aspect},
       {{-.45f, -.52f}, .26f, Aspect}, {{.45f, -.52f}, .26f, Aspect}};
   const Vec3 Silver{.9f, .92f, .96f};
-  const Material Materials[] = {
+  // 横幅が狭い画面でも粗さ比較の球をすべて残す。
+  const float Fit = std::min(1.0f, 1.0f / (1.6f * Aspect));
+  for (auto& placement : placed)
+  {
+    placement.center.x *= Fit;
+    placement.radius *= Fit;
+  }
+  const MaterialFor<EnvironmentType> Materials[] = {
       {&env, Silver, .05f, 1},          {&env, Silver, .3f, 1},
       {&env, Silver, .6f, 1},           {&env, Silver, .95f, 1},
       {&env, {1, .45f, .15f}, .35f, 1}, {&env, {.05f, .48f, .7f}, .7f, 0}};
   Pipeline pipeline;
   MeshBinding binding;
-  if (PreparePipeline(pipeline, Vs(Placed[0]), shader(Materials[0])) !=
+  if (PreparePipeline(pipeline, Vs(placed[0]), shader(Materials[0])) !=
           DrawResult::Success ||
       BindMesh(binding, pipeline, Geometry) != DrawResult::Success)
   {
     return false;
   }
 
-  for (std::size_t i = 0; i < std::size(Placed); ++i)
+  for (std::size_t i = 0; i < std::size(placed); ++i)
   {
-    if (Draw(context, pipeline, binding, Vs(Placed[i]), shader(Materials[i]),
+    if (Draw(context, pipeline, binding, Vs(placed[i]), shader(Materials[i]),
              target, &depthTarget) != DrawResult::Success)
     {
       return false;

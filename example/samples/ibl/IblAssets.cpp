@@ -20,9 +20,10 @@ Vec3 Studio(Vec3 d)
 
 }  // namespace
 
-void Environment::Bake()
+template <int FaceSize>
+void EnvironmentMap<FaceSize>::Bake()
 {
-  constexpr int Samples = 384;
+  constexpr int Samples = FaceSize == 16 ? 96 : 384;
   constexpr float GoldenAngle = 2.39996323f;
   for (int face = 0; face < 6; ++face)
   {
@@ -74,6 +75,9 @@ void Environment::Bake()
     }
   }
 }
+
+template void EnvironmentMap<32>::Bake();
+template void EnvironmentMap<16>::Bake();
 
 void SphereGeometry::Build()
 {

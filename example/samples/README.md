@@ -51,7 +51,42 @@ SDLなどのウィンドウ表示はこの変更には含めない。Windowsネ�
 
 ## Pico 2
 
-リポジトリのPico用ツールチェーンとSDKを使い、`USORALIS_PICO=ON` の
-ビルドディレクトリで `cmake --build build/pico --target usoralis-pico-triangle`
-を実行する。既存の `example/pico/Board.hpp` の配線とST7789を使い、
-定格クロックで静止画を1回転送する。ファームウェアは自動書き込みしない。
+[Pico用ツールチェーンとSDKの準備](../../BUILD.md#pico-2-rp2350-arm-cortex-m33)後、
+`USORALIS_PICO=ON` のビルドディレクトリでサンプルを選んでビルドする。
+
+```sh
+cmake --build build/pico --target usoralis-pico-deferred
+```
+
+生成された `build/pico/example/pico/usoralis-pico-deferred.uf2` をPico 2へ書き込む。
+各サンプルは独立したUF2。既存の `example/pico/Board.hpp` の配線とST7789を使う。
+これらのサンプルではオーバークロックもPSRAMも使わない。複数の描画関数が重なる例には、
+Pico 2の単コア実行に限り、隣接するscratchバンクを合わせた8 KiBのスタックを確保する。一部の比較・アニメーションは
+自動で切り替え、静止画は転送後そのまま表示する。
+
+| ターゲット（先頭は共通の `usoralis-pico-`） | Pico側の簡略化と用途 |
+| --- | --- |
+| `triangle`・`mesh` | 単一のRGB565で三角形、UVとライティングの切り替え |
+| `bunny` | LOD3（1,024三角形）を3方向から描画 |
+| `texture`・`packed`・`arm` | 補間方式を交互表示、圧縮頂点とfloatの交互表示、3ボーンを往復 |
+| `wire`・`d16`・`minimap` | 画素距離の線、深度の量子化、stride付きの部分ビュー |
+| `shadow`・`portal` | 64×64シャドウマップ、別の画面をD16で合成 |
+| `depth-cutout`・`hiz` | `discard`／`DepthState` で同じ色面を2パスに再利用、8×8画素単位のHi-Z |
+| `tile`・`tile-deferred` | 16×16のタイルを再利用し、RGB565は16行分ずつ作って送信 |
+| `deferred` | 4バイトのG-bufferとD16。照明後はRGB565を1行ずつ出力 |
+| `decal`・`transparency` | D16からデカールを投影、半透明は16行ずつ処理 |
+| `ibl`・`courtyard` | 16×16の環境面による照明。中庭は96×96シャドウマップと60×60ミニマップの静止画 |
+| `screen-space` | 128×128でSSAO・SSR・移動カメラTAAを検証し、240×240へ拡大して順番に表示 |
+
+通常の240×240ターゲットはRGB565・D16それぞれ112.5 KiBで、必要な面だけサンプル側が確保する。
+`deferred` の各画素はOctahedral法線16ビットとID16ビット。D16とは別に保持し、
+4バイトのG-bufferとD16の合計は337.5 KiB。照明結果の転送は480バイトの2行バッファを
+交互に使うため、全面のRGB888／RGB565中間面は持たない。
+`tile-deferred` は法線面を作らず、タイル内の可視IDとD16から色を決める。
+
+`screen-space` は位置をD16から復元し、法線はOctahedral 8ビット×2、反射の有無は別メンバー。
+128×128の色・深度履歴を含む作業面は224 KiB（14 B/画素）。PicoではLCDの解像度やホスト版の画質・
+再投影手順をそのまま複製せず、各効果が動くことを確認するための縮小版。
+
+ターゲットとしてビルドできることと、実機で性能が出ることは別。ホストの検証画像や
+クロスビルド結果からPico実機のFPS、LCD転送の正否、消費電力は判断しない。

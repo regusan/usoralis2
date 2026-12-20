@@ -16,7 +16,7 @@ ctest --test-dir build/validation --output-on-failure
 
 CTest では画像を `build/validation/output/<テスト名>/` に出力する。個別実行する場合は `build/validation/app_vertex_demo triangle` のように指定する。直接実行時の出力先はカレントディレクトリ。
 
-描画実装は [`../samples/` の共通サンプル](../samples/README.md) にあり、このディレクトリのランナーはアセットやバッファの準備、画像保存、結果のチェックを担当する。例: `Vertex.cpp triangle` の384×256版とPicoの240×240版は同じ `samples::triangle::Scene` を使う。全19テストを実行するには設定時に `-DUSORALIS_VALIDATION_NATIVE_DEPTH=ON` を付ける。
+描画実装は [`../samples/` の共通サンプル](../samples/README.md) にあり、このディレクトリのランナーはアセットやバッファの準備、画像保存、結果のチェックを担当する。例: `Vertex.cpp triangle` の384×256版とPicoの240×240版は同じ `samples::triangle::Scene` を使う。全20テストを実行するには設定時に `-DUSORALIS_VALIDATION_NATIVE_DEPTH=ON` を付ける。
 
 ## 中庭デモ
 
@@ -48,11 +48,12 @@ CTest では画像を `build/validation/output/<テスト名>/` に出力する�
 
 | 実行ファイル | 出力 | 確かめること |
 | --- | --- | --- |
-| `app_deferred_demo` | `forward.bmp`、`deferred.bmp`、`normal.bmp`、`depth.bmp`、`ids.bmp`、`selection.bmp` | 法線とIDを構造体ターゲットへ、別パスではIDを整数ターゲットへ出力。Forwardとの色、ID、深度を画素単位で比較する。MRTではない。 |
+| `app_deferred_demo` | `forward.bmp`、`deferred.bmp`、`normal.bmp`、`depth.bmp`、`ids.bmp`、`selection.bmp` | Octahedral法線16ビットとID16ビットを4バイトの構造体ターゲットに出力し、D16は別の面に保存。別パスの32ビットIDと深度は厳密一致、量子化なしのForwardとの色は許容差内で照合する。MRTではない。 |
 | `hiz` | `hiz.bmp` | 先に描いた遮蔽物のD16から最大深度の階層を構築し、保守的に小メッシュを除外。除外なしと色・深度が一致する。 |
 | `tile` | `tile.bmp` | アプリで候補を振り分け、32×32の作業バッファを再利用。全画面描画と色・深度が一致する。タイルフォワードであり、シェーディングは可視性確定後まで遅らせない。 |
 | `tile_deferred` | `tile-deferred.bmp` | タイルの最終可視IDを先に確定し、見えた画素だけを着色。全画面・タイルフォワードと画素が一致する。定色の例で、属性の再構築や透過は行わない。 |
 | `depth_cutout_fallback` | `depth-cutout-color.bmp`、`depth-cutout-visibility.bmp` | UV と被覆をレンダラーで描き、アプリが切り抜きと可視性を確定して着色。半透明のブレンドは行わない。 |
+| `screen_space_compact` | `compact-base.ppm`、`compact-ssao.ppm`、`compact-ssr.ppm`、`compact-taa-raw.ppm`、`compact-taa-resolved.ppm` | Pico版と共通の128×128サンプル。SSAO・SSR・TAAそれぞれで最終表示色が変化し、TAAが履歴を採用・棄却することを確認する。 |
 | `screen_space` | `screen-base.ppm`、`screen-ssao.ppm`、`screen-ssr.ppm`、`screen-taa.ppm`、`screen-taa-moving-base.ppm`、`screen-taa-moving.ppm` | G-buffer をアプリの CPU ループで処理する。SSR は画面外を参照せず、TAA は静止視点の蓄積と移動カメラの履歴再投影を比較。動く物体の追跡は対象外。 |
 
 PS の `std::optional<Pixel>` と `DepthState` を備えたレンダラーでは、設定時に `-DUSORALIS_VALIDATION_NATIVE_DEPTH=ON` を渡すと `depth_cutout_native` も検証できる。先行パスの LESS・深度書き込みありと、色パスの EQUAL・深度書き込みなしを切り替える。非ネイティブ版との色・可視性の一致と、色パス後の深度不変を検証する。色書き込みを無効にはせず、先行パスのカラーにはカードの ID を出力する。
