@@ -30,9 +30,11 @@ int main()
     const uint64_t elapsed = time_us_64() - Begin;
     const auto phase =
         static_cast<float>(elapsed % PeriodMicros) / PeriodMicros;
+    const float pigment =
+        static_cast<float>(elapsed % (PeriodMicros / 2)) / (PeriodMicros / 2);
     octopus::Animate(pose, phase);
     octopus::Clear(Target, Depth);
-    if (!scene.RenderFrame(context, Target, Depth, pose, false))
+    if (!scene.RenderFrame(context, Target, Depth, pose, false, pigment))
     {
       return 1;
     }

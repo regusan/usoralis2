@@ -106,7 +106,7 @@ bool CheckRig(const octopus::Mesh& mesh)
 }
 
 template <class Pixel>
-bool Run(bool animated)
+bool Run(bool animated, bool pigmentOnly)
 {
   constexpr bool PicoProfile = std::is_same_v<Pixel, Rgb565>;
   constexpr int Width = PicoProfile ? 240 : 480;
@@ -124,12 +124,12 @@ bool Run(bool animated)
   {
     return false;
   }
-  const auto render = [&](float phase, bool rigid)
+  const auto render = [&](float phase, bool rigid, float pigment, bool active)
   {
     octopus::Pose pose;
     octopus::Animate(pose, phase);
     octopus::Clear(Frame, Z);
-    return scene.RenderFrame(context, Frame, Z, pose, rigid) &&
+    return scene.RenderFrame(context, Frame, Z, pose, rigid, pigment, active) &&
            std::ranges::count_if(depth,
                                  [](uint16_t value)
                                  {
@@ -138,7 +138,37 @@ bool Run(bool animated)
   };
 
   constexpr float SamplePhase = .37f;
-  if (!render(SamplePhase, false))
+  if (pigmentOnly)
+  {
+    // 同一姿勢に固定し、模様だけが変わる様子を撮る。
+    if (!render(SamplePhase, false, 0.0f, false) ||
+        !Save<Pixel>("octopus_pigment_off.bmp", color, Width, Height) ||
+        !render(SamplePhase, false, .15f, true) ||
+        !Save<Pixel>("octopus_pigment_a.bmp", color, Width, Height) ||
+        !render(SamplePhase, false, .65f, true) ||
+        !Save<Pixel>("octopus_pigment_b.bmp", color, Width, Height))
+    {
+      return false;
+    }
+    if (animated)
+    {
+      constexpr int Frames = 48;
+      for (int frame = 0; frame < Frames; ++frame)
+      {
+        const float pigment = static_cast<float>(frame) / Frames;
+        char name[32];
+        std::snprintf(name, sizeof(name), "octopus_pigment_%02d.bmp", frame);
+        if (!render(SamplePhase, false, pigment, true) ||
+            !Save<Pixel>(name, color, Width, Height))
+        {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  if (!render(SamplePhase, false, .15f, true))
   {
     return false;
   }
@@ -147,7 +177,7 @@ bool Run(bool animated)
   const char* const RigidFile =
       PicoProfile ? "octopus_pico_rigid.bmp" : "octopus_rigid.bmp";
   if (!Save<Pixel>(MainFile, color, Width, Height) ||
-      !render(SamplePhase, true) ||
+      !render(SamplePhase, true, .15f, true) ||
       !Save<Pixel>(RigidFile, color, Width, Height))
   {
     return false;
@@ -181,7 +211,10 @@ bool Run(bool animated)
     const float phase = static_cast<float>(frame) / FrameCount;
     char filename[32];
     std::snprintf(filename, sizeof(filename), "octopus_%02d.bmp", frame);
-    if (!render(phase, false) || !Save<Pixel>(filename, color, Width, Height))
+    const float pigment =
+        static_cast<float>((2 * frame) % FrameCount) / FrameCount;
+    if (!render(phase, false, pigment, true) ||
+        !Save<Pixel>(filename, color, Width, Height))
     {
       return false;
     }
@@ -190,21 +223,31 @@ bool Run(bool animated)
 }
 }  // namespace
 
-/// @brief 標準、GIF用48フレーム、Pico 2相当のいずれかを描く。
+/// @brief スキニング比較と、姿勢を固定した色素胞デモを切り替える。
 int main(int argc, char** argv)
 {
-  if (argc == 1)
+  bool animated = false, pico = false, pigmentOnly = false;
+  for (int i = 1; i < argc; ++i)
   {
-    return Run<usoralis::Color>(false) ? EXIT_SUCCESS : EXIT_FAILURE;
+    const std::string_view Arg{argv[i]};
+    if (Arg == "--animate")
+    {
+      animated = true;
+    }
+    else if (Arg == "--pico")
+    {
+      pico = true;
+    }
+    else if (Arg == "--pigment")
+    {
+      pigmentOnly = true;
+    }
+    else
+    {
+      return EXIT_FAILURE;
+    }
   }
-  const std::string_view Arg{argv[1]};
-  if (argc == 2 && Arg == "--animate")
-  {
-    return Run<usoralis::Color>(true) ? EXIT_SUCCESS : EXIT_FAILURE;
-  }
-  if (argc == 2 && Arg == "--pico")
-  {
-    return Run<usoralis::Rgb565>(false) ? EXIT_SUCCESS : EXIT_FAILURE;
-  }
-  return EXIT_FAILURE;
+  const bool ok = pico ? Run<usoralis::Rgb565>(animated, pigmentOnly)
+                       : Run<usoralis::Color>(animated, pigmentOnly);
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

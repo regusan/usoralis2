@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/mat4x4.hpp>
+#include "OctopusPigment.hpp"
 
 namespace samples::octopus
 {
@@ -134,20 +136,24 @@ struct VertexOutput
 {
   Vec4 clipPosition;
   float light;
+  Vec2 skin;
   uint32_t color;
 };
 
 struct Fragment
 {
   USORALIS_INTERPOLATION(NoPerspective) float light;
+  USORALIS_INTERPOLATION(NoPerspective) Vec2 skin;
   USORALIS_INTERPOLATION(Flat) uint32_t color;
 };
 
-struct NoUniform
+struct FragmentUniform
 {
+  float phase = 0.0f;
+  bool animated = true;
 };
 
-/// @brief 動かした法線で頂点照明を計算し、PSへは明るさだけを補間する。
+/// @brief 頂点照明と、変形前の位置に固定した色素胞の座標をPSへ渡す。
 inline VertexOutput SkinVertex(const VertexInput& vertex,
                                const VertexUniform& uniform)
 {
@@ -161,21 +167,29 @@ inline VertexOutput SkinVertex(const VertexInput& vertex,
   const float shine2 = shine * shine;
   const float shine4 = shine2 * shine2;
   const float bounce = std::max(0.0f, -Skin.normal.z);
+  constexpr Vec3 Bands{.52f, 1.27f, .92f};
+  constexpr Vec3 Cells{2.48f, 1.52f, -1.26f};
+  const Vec2 SkinCoord{glm::dot(Bands, vertex.position),
+                       glm::dot(Cells, vertex.position)};
   return {uniform.projection * Vec4{Skin.position, 1},
           .44f + .57f * diffuse + .17f * shine4 * shine4 + .13f * bounce,
-          vertex.color};
+          SkinCoord, vertex.color};
 }
 
 /// @brief 出力先に合わせ、ホストRGBまたはLCDのRGB565を直接返す。
 template <class Pixel>
-Pixel Shade(const Fragment& in, const NoUniform&)
+Pixel Shade(const Fragment& in, const FragmentUniform& uniform)
 {
-  const auto component = [&](unsigned offset)
+  const Vec3 Color = uniform.animated
+                         ? Pigment(in.skin, uniform.phase, in.color)
+                         : Vec3{static_cast<float>((in.color >> 16) & 255u),
+                                static_cast<float>((in.color >> 8) & 255u),
+                                static_cast<float>(in.color & 255u)};
+  const auto component = [&](float color)
   {
-    const auto c = static_cast<float>((in.color >> offset) & 255u);
-    return static_cast<uint8_t>(std::clamp(c * in.light, 0.0f, 255.0f));
+    return static_cast<uint8_t>(std::clamp(color * in.light, 0.0f, 255.0f));
   };
-  return Pixel{component(16), component(8), component(0)};
+  return Pixel{component(Color.r), component(Color.g), component(Color.b)};
 }
 
 /// @brief フレームバッファを所有せず、同じ形状とパイプラインを全姿勢で用いる。
@@ -187,7 +201,7 @@ class Scene
   {
     const auto Streams = mesh.Streams();
     const VertexUniform Placeholder{};
-    const NoUniform Uniform{};
+    const FragmentUniform Uniform{};
     return !mesh.full && mesh.indexCount > 0 &&
            PreparePipeline(pipeline_,
                            MakeVertexShader<SkinVertex>()(Placeholder),
@@ -198,11 +212,13 @@ class Scene
   }
 
   bool RenderFrame(RenderContext& context, BufferView<Pixel> target,
-                   DepthBufferView depth, const Pose& pose, bool rigid) const
+                   DepthBufferView depth, const Pose& pose, bool rigid,
+                   float pigmentPhase = 0.0f, bool animatedPigment = true) const
   {
     const VertexUniform State{
         &pose, ViewProjection(target.width, target.height), rigid};
-    const NoUniform Uniform{};
+    const FragmentUniform Uniform{pigmentPhase - std::floor(pigmentPhase),
+                                  animatedPigment};
     return Draw(context, pipeline_, binding_,
                 MakeVertexShader<SkinVertex>()(State),
                 MakePixelShader<Shade<Pixel>>()(Uniform), target,
