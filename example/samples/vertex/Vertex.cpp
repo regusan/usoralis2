@@ -1,6 +1,9 @@
 #include "Vertex.hpp"
 
+#include <algorithm>
+#include <array>
 #include <initializer_list>
+#include <span>
 
 namespace samples::vertex
 {
@@ -33,12 +36,18 @@ namespace
 consteval auto PadSource()
 {
   std::array<Color, LandingPadSize * LandingPadSize> texels{};
-  for (int y = 0; y < LandingPadSize; ++y)
+  constexpr int ArtworkSize = 64;  // 模様を設計した座標系。
+  constexpr int Width = LandingPadSize;
+  const auto Height = texels.size() / Width;
+  for (size_t row = 0; row < Height; ++row)
   {
-    for (int x = 0; x < LandingPadSize; ++x)
+    for (size_t column = 0; column < Width; ++column)
     {
       // 着陸標識。左右の異なる縁取り、前進矢印、接地帯でUV歪みを比較する。
-      const int edge = std::min({x, y, 63 - x, 63 - y});
+      const int x = static_cast<int>(column * ArtworkSize / Width);
+      const int y = static_cast<int>(row * ArtworkSize / Height);
+      const int edge =
+          std::min({x, y, ArtworkSize - 1 - x, ArtworkSize - 1 - y});
       Color ink = ((x / 8 + y / 8) & 1) ? Color{54, 80, 90} : Color{46, 70, 81};
       if (x % 16 == 0 || y % 16 == 0)
       {
@@ -72,58 +81,95 @@ consteval auto PadSource()
       {
         ink = {247, 222, 166};
       }
-      texels[y * LandingPadSize + x] = ink;
+      texels[row * Width + column] = ink;
     }
   }
   return texels;
 }
 
-constexpr int HalfSize = LandingPadSize / 2;
-constexpr size_t BaseIds = LandingPadSize * LandingPadSize / 4;
-constexpr size_t HalfIds = HalfSize * HalfSize / 4;
-
-/// @brief 64²の元絵と32²の面積平均から共通の直接色辞書を作る。
-consteval auto EncodeLandingPad()
+constexpr size_t BlockCount(size_t width, size_t height)
 {
+  return (width / 2 + width % 2) * (height / 2 + height % 2);
+}
+
+/// @brief 面積平均で半分に縮小し、奇数サイズでも末端の行と列を含める。
+template <size_t Width, size_t Count>
+consteval auto HalfImage(const std::array<Color, Count>& source)
+{
+  static_assert(Width > 0 && Count > 0 && Count % Width == 0);
+  constexpr size_t Height = Count / Width;
+  constexpr size_t OutWidth = std::max(size_t{1}, Width / 2);
+  constexpr size_t OutHeight = std::max(size_t{1}, Height / 2);
+  std::array<Color, OutWidth * OutHeight> out{};
+  for (size_t y = 0; y < OutHeight; ++y)
+  {
+    const size_t Top = y * Height, Bottom = (y + 1) * Height;
+    for (size_t x = 0; x < OutWidth; ++x)
+    {
+      const size_t Left = x * Width, Right = (x + 1) * Width;
+      std::array<uint64_t, 3> sum{};
+      for (size_t sy = Top / OutHeight; sy <= (Bottom - 1) / OutHeight; ++sy)
+      {
+        const size_t Dy = std::min(Bottom, (sy + 1) * OutHeight) -
+                          std::max(Top, sy * OutHeight);
+        for (size_t sx = Left / OutWidth; sx <= (Right - 1) / OutWidth; ++sx)
+        {
+          const size_t Dx = std::min(Right, (sx + 1) * OutWidth) -
+                            std::max(Left, sx * OutWidth);
+          const auto& Pixel = source[sy * Width + sx];
+          const uint64_t Weight = static_cast<uint64_t>(Dx) * Dy;
+          sum[0] += Weight * Pixel.r;
+          sum[1] += Weight * Pixel.g;
+          sum[2] += Weight * Pixel.b;
+        }
+      }
+      out[y * OutWidth + x] = {
+          static_cast<uint8_t>((sum[0] + Count / 2) / Count),
+          static_cast<uint8_t>((sum[1] + Count / 2) / Count),
+          static_cast<uint8_t>((sum[2] + Count / 2) / Count)};
+    }
+  }
+  return out;
+}
+
+/// @brief 元絵と縮小した画像に共通の直接色辞書を作る。
+template <size_t Width, size_t Count>
+consteval auto BakeVq(const std::array<Color, Count>& source)
+{
+  static_assert(Width > 0 && Count > 0 && Count % Width == 0);
+  constexpr size_t Height = Count / Width;
+  constexpr size_t HalfWidth = std::max(size_t{1}, Width / 2);
+  constexpr size_t HalfHeight = std::max(size_t{1}, Height / 2);
+  constexpr bool HasMip = Width > 1 || Height > 1;
   struct Encoded
   {
     std::array<VqBlock<Rgb565>, 256> dictionary{};
-    std::array<uint8_t, BaseIds + HalfIds> ids{};
+    std::array<uint8_t, BlockCount(Width, Height) +
+                            (HasMip ? BlockCount(HalfWidth, HalfHeight) : 0)>
+        ids{};
+    std::array<size_t, HasMip ? 2 : 1> levelSizes{};
     size_t count = 0;
     bool full = false;
   };
-  const auto Source = PadSource();
-  std::array<Color, HalfSize * HalfSize> half{};
-  for (int y = 0; y < HalfSize; ++y)
-  {
-    for (int x = 0; x < HalfSize; ++x)
-    {
-      const auto First = (2 * y) * LandingPadSize + 2 * x;
-      const auto Average = [&]<auto Channel>()
-      {
-        const unsigned sum = Source[First].*Channel +
-                             Source[First + 1].*Channel +
-                             Source[First + LandingPadSize].*Channel +
-                             Source[First + LandingPadSize + 1].*Channel;
-        return static_cast<uint8_t>((sum + 2u) / 4u);
-      };
-      half[y * HalfSize + x] = {Average.operator()<&Color::r>(),
-                                Average.operator()<&Color::g>(),
-                                Average.operator()<&Color::b>()};
-    }
-  }
+
   Encoded out;
   size_t cursor = 0;
-  const auto encode = [&](std::span<const Color> image, int side)
+  const auto encode =
+      [&](std::span<const Color> image, size_t width, size_t level)
   {
-    for (int y = 0; y < side; y += 2)
+    const size_t Height = image.size() / width;
+    out.levelSizes[level] = BlockCount(width, Height);
+    for (size_t y = 0; y < Height; y += 2)
     {
-      for (int x = 0; x < side; x += 2)
+      for (size_t x = 0; x < width; x += 2)
       {
-        const auto I = y * side + x;
-        const VqBlock<Rgb565> Block{Rgb565{image[I]}, Rgb565{image[I + 1]},
-                                    Rgb565{image[I + side]},
-                                    Rgb565{image[I + side + 1]}};
+        // 奇数幅・奇数高の末端は画像内の端のテクセルを複製して埋める。
+        const size_t Right = std::min(x + 1, width - 1);
+        const size_t Bottom = std::min(y + 1, Height - 1) * width;
+        const size_t Top = y * width;
+        const VqBlock<Rgb565> Block{
+            Rgb565{image[Top + x]}, Rgb565{image[Top + Right]},
+            Rgb565{image[Bottom + x]}, Rgb565{image[Bottom + Right]}};
         size_t id = 0;
         for (; id < out.count; ++id)
         {
@@ -149,10 +195,13 @@ consteval auto EncodeLandingPad()
       }
     }
   };
-  encode(Source, LandingPadSize);
-  if (!out.full)
+  encode(source, Width, 0);
+  if constexpr (HasMip)
   {
-    encode(half, HalfSize);
+    if (!out.full)
+    {
+      encode(HalfImage<Width>(source), HalfWidth, 1);
+    }
   }
   return out;
 }
@@ -160,9 +209,10 @@ consteval auto EncodeLandingPad()
 
 const Texture& LandingPad()
 {
-  constexpr auto Encoded = EncodeLandingPad();
+  constexpr auto Source = PadSource();
+  constexpr auto Encoded = BakeVq<LandingPadSize>(Source);
   static_assert(!Encoded.full, "VQ辞書の上限は256種類です。");
-  // 実行時に保持するのは使った辞書とID面だけ。64²の元絵はバイナリに置かない。
+  // 実行時に保持するのは使った辞書とID面だけ。元絵はバイナリに置かない。
   static constexpr auto Dictionary = [&]
   {
     std::array<VqBlock<Rgb565>, Encoded.count> out{};
@@ -171,9 +221,19 @@ const Texture& LandingPad()
   }();
   static constexpr auto Ids = Encoded.ids;
   static constexpr Texture::BlockIds Bytes{Ids};
-  static constexpr std::array Levels{Bytes.first(BaseIds), Bytes.last(HalfIds)};
-  static constexpr auto Pad =
-      Texture::Create(LandingPadSize, LandingPadSize, Levels, Dictionary);
+  static constexpr auto Levels = [&]
+  {
+    std::array<Texture::BlockIds, Encoded.levelSizes.size()> out{};
+    size_t offset = 0;
+    for (size_t level = 0; level < out.size(); ++level)
+    {
+      out[level] = Bytes.subspan(offset, Encoded.levelSizes[level]);
+      offset += out[level].size();
+    }
+    return out;
+  }();
+  static constexpr auto Pad = Texture::Create(
+      LandingPadSize, Source.size() / LandingPadSize, Levels, Dictionary);
   static_assert(Pad.has_value());
   return *Pad;
 }

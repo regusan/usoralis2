@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <string_view>
 #include <vector>
 
@@ -64,26 +65,38 @@ bool Triangle(Canvas& canvas)
          canvas.Save("triangle.bmp");
 }
 
+/// @brief 描画キャンバスから独立して、テクスチャを実寸で保存する。
+bool SaveTextureSource(const char* path,
+                       const vertex::Texture::LevelView& level)
+{
+  constexpr auto MaxBmpSide =
+      static_cast<size_t>(std::numeric_limits<int32_t>::max());
+  std::vector<example::Rgb8> rgb;
+  if (level.width == 0 || level.height == 0 || level.width > MaxBmpSide ||
+      level.height > MaxBmpSide || level.width > rgb.max_size() / level.height)
+  {
+    return false;
+  }
+
+  rgb.reserve(level.width * level.height);
+  for (size_t y = 0; y < level.height; ++y)
+  {
+    for (size_t x = 0; x < level.width; ++x)
+    {
+      const auto Color = vertex::ColorOf(level.texture.Fetch(x, y));
+      rgb.push_back({Color.r, Color.g, Color.b});
+    }
+  }
+  return example::WriteBmp24(path, rgb, static_cast<uint32_t>(level.width),
+                             static_cast<uint32_t>(level.height))
+      .has_value();
+}
+
 bool CompareTexture(Canvas& canvas)
 {
   const auto& Texture = vertex::LandingPad();
   const auto Base = Texture.Level(0);
-  if (!Base)
-  {
-    return false;
-  }
-  // BMP用にランナーの既存画素領域へ読む。テクスチャの実体はVQのまま。
-  for (size_t y = 0; y < Base->height; ++y)
-  {
-    for (size_t x = 0; x < Base->width; ++x)
-    {
-      canvas.pixels[y * Base->width + x] =
-          vertex::ColorOf(Base->texture.Fetch(x, y));
-    }
-  }
-  if (!SaveImage("texture_source.bmp",
-                 std::span{canvas.pixels}.first(Base->width * Base->height),
-                 static_cast<int>(Base->width), static_cast<int>(Base->height)))
+  if (!Base || !SaveTextureSource("texture_source.bmp", *Base))
   {
     return false;
   }
