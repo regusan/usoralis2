@@ -7,6 +7,14 @@ namespace samples::courtyard
 {
 using namespace usoralis;
 
+/// @brief RGB565の焼き込み素材を既存の0〜255色計算に戻す。
+constexpr Vec3 DecodeMaterialRgb(uint16_t rgb)
+{
+  return {static_cast<float>(rgb >> 11u) * (255.0f / 31.0f),
+          static_cast<float>((rgb >> 5u) & 63u) * (255.0f / 63.0f),
+          static_cast<float>(rgb & 31u) * (255.0f / 31.0f)};
+}
+
 /// @brief ワールド座標に投影した床面、鉄骨、波打ち際の焼き込み材質。
 Vec3 ShadeStructure(uint32_t albedo, Vec3 world, Vec3 normal, Vec3 baseColor,
                     bool rich);
