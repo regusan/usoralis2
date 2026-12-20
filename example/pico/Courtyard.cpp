@@ -34,7 +34,8 @@ int main()
   if (geometry.full ||
       !RenderCourt(context, Scene, Camera, Target, LcdDepthView(depth),
                    {dummy, ShadowSize, ShadowSize, ShadowSize},
-                   {shadowDepth, ShadowSize, ShadowSize, ShadowSize}))
+                   {shadowDepth, ShadowSize, ShadowSize, ShadowSize},
+                   {true, false}))
   {
     return 1;
   }

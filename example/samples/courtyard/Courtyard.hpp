@@ -5,6 +5,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <usoralis/Renderer.hpp>
 #include "Geometry.hpp"
+#include "SurfaceMaterials.hpp"
 
 namespace samples::courtyard
 {
@@ -71,6 +72,13 @@ struct FragmentIn
   USORALIS_INTERPOLATION(Flat) uint32_t albedo;
 };
 
+/// @brief 素材比較用の切り替えと、ホストで使うフィルタの選択。
+struct SurfaceSettings
+{
+  bool textured;
+  bool rich;
+};
+
 /// @brief ライトの投影と描画済みD16を参照する。
 struct LightUniform
 {
@@ -78,6 +86,7 @@ struct LightUniform
   glm::mat3 normalMatrix;
   Vec3 direction, eye;
   DepthBufferView depth;
+  SurfaceSettings surfaces;
 };
 
 /// @brief 属性なしの単色パス。
@@ -166,33 +175,83 @@ Pixel CourtyardPixel(const FragmentIn& in, const LightUniform& uniform)
   const float Cosine = std::max(glm::dot(in.normal, uniform.direction), 0.0f);
   const float Sun =
       Cosine > 0.0f ? Visibility(in.world, in.normal, Cosine, uniform) : 0.0f;
+  const Vec3 EyeVector = uniform.eye - in.world;
+  const float Distance = glm::length(EyeVector);
+  const Vec3 View = EyeVector / Distance;
   Vec3 color = Expand(in.albedo);
-  if (in.albedo == Sea)
+  if (uniform.surfaces.textured && in.albedo == Sea)
   {
-    const auto Wave = [](float x)
-    {
-      return 1.0f - std::abs(2.0f * (x - std::floor(x)) - 1.0f);
-    };
-    const float Patches = Wave(in.world.x * .108f - in.world.z * .23f);
-    const float Drift = .66f * Wave(in.world.x * .19f + in.world.z * .37f);
-    const float Crest = Wave(in.world.x * .27f + in.world.z * 1.79f + Drift);
-    color *= .84f + .20f * Patches;
-    color += Vec3{12, 19, 24} * Crest * Crest * (.30f + .70f * Patches);
+    color = WaterLighting(SampleWater(in.world, uniform.surfaces.rich), View,
+                          uniform.direction, Sun, uniform.surfaces.rich);
   }
-  if (in.albedo == DeckSurface && in.normal.y > .98f)
+  else if (uniform.surfaces.textured)
   {
-    const float U = in.world.x * 1.05f - std::floor(in.world.x * 1.05f);
-    const float V = in.world.z * .91f - std::floor(in.world.z * .91f);
-    if (U < .037f || V < .037f)
+    const uint32_t Surface = in.albedo >> 24u;
+    if (Surface != 0)
     {
-      color *= .80f;
+      color = ShadeOutpost(in.albedo, in.world, in.normal, color,
+                           uniform.surfaces.rich);
+    }
+    else
+    {
+      color = ShadeStructure(in.albedo, in.world, in.normal, color,
+                             uniform.surfaces.rich);
+      if (in.albedo == DeckSurface && in.normal.y > .98f)
+      {
+        color *= .84f;
+        if (uniform.surfaces.rich)
+        {
+          const float Row = std::floor(in.world.z * .88f);
+          const float U = in.world.x * 1.04f + .50f * Row;
+          const float V = in.world.z * .88f - Row;
+          if (U - std::floor(U) < .032f || V < .029f)
+          {
+            color *= .70f;
+          }
+        }
+      }
+    }
+
+    const float Sky = .5f + .5f * in.normal.y;
+    const Vec3 Fill =
+        glm::mix(Vec3{.42f, .44f, .49f}, Vec3{.58f, .64f, .70f}, Sky);
+    color *= Fill + Vec3{.64f, .61f, .52f} * (Sun * Cosine);
+    if (uniform.surfaces.rich && Sun > 0.0f)
+    {
+      const float HalfDot = std::max(
+          glm::dot(in.normal, glm::normalize(View + uniform.direction)), 0.0f);
+      const float H2 = HalfDot * HalfDot, H4 = H2 * H2, H8 = H4 * H4;
+      const float Glint = Surface == 1u || Surface == 2u ? 32.0f : 12.0f;
+      color += Vec3{1.0f, .974f, .89f} * (Glint * H8 * H8 * Sun);
     }
   }
-  color *=
-      Vec3{0.48f, 0.52f, 0.60f} + Vec3{0.60f, 0.50f, 0.37f} * (Sun * Cosine);
-  const float Fog = std::clamp(
-      (glm::length(in.world - uniform.eye) - 18.0f) * 0.016f, 0.0f, 0.30f);
-  color = glm::mix(color, Vec3{112, 157, 181}, Fog);
+  else
+  {
+    if (in.albedo == Sea)
+    {
+      const auto Wave = [](float x)
+      {
+        return 1.0f - std::abs(2.0f * (x - std::floor(x)) - 1.0f);
+      };
+      const float Patches = Wave(in.world.x * .108f - in.world.z * .23f);
+      const float Drift = .66f * Wave(in.world.x * .19f + in.world.z * .37f);
+      const float Crest = Wave(in.world.x * .27f + in.world.z * 1.79f + Drift);
+      color *= .84f + .20f * Patches;
+      color += Vec3{12, 19, 24} * Crest * Crest * (.30f + .70f * Patches);
+    }
+    if (in.albedo == DeckSurface && in.normal.y > .98f)
+    {
+      const float U = in.world.x * 1.05f - std::floor(in.world.x * 1.05f);
+      const float V = in.world.z * .91f - std::floor(in.world.z * .91f);
+      if (U < .037f || V < .037f)
+      {
+        color *= .80f;
+      }
+    }
+    color *= Vec3{.48f, .52f, .60f} + Vec3{.60f, .50f, .37f} * (Sun * Cosine);
+  }
+  const float Fog = std::clamp((Distance - 18.0f) * .015f, 0.0f, .31f);
+  color = glm::mix(color, Vec3{119, 151, 171}, Fog);
   color = glm::clamp(color, Vec3{0}, Vec3{255});
   return {static_cast<uint8_t>(color.r), static_cast<uint8_t>(color.g),
           static_cast<uint8_t>(color.b)};
@@ -225,7 +284,7 @@ template <class Pixel>
 bool RenderCourt(RenderContext& context, const Mesh& scene,
                  const CameraState& camera, BufferView<Pixel> frame,
                  DepthBufferView eyeDepth, BufferView<Rgb565> dummy,
-                 DepthBufferView lightDepth)
+                 DepthBufferView lightDepth, SurfaceSettings surfaces)
 {
   constexpr ConstantUniform Black{{0, 0, 0}};
   Pipeline shadowPipeline, litPipeline;
@@ -239,7 +298,10 @@ bool RenderCourt(RenderContext& context, const Mesh& scene,
   const LightUniform LightState{
       ShadowView.viewProjection,
       glm::transpose(glm::inverse(glm::mat3{ShadowView.viewProjection})),
-      glm::normalize(Light - Target), camera.eye, lightDepth};
+      glm::normalize(Light - Target),
+      camera.eye,
+      lightDepth,
+      surfaces};
   return PreparePipeline(shadowPipeline, Vertex(ShadowView), Constant(Black)) ==
              DrawResult::Success &&
          PreparePipeline(litPipeline, Vertex(Camera), Lit<Pixel>(LightState)) ==

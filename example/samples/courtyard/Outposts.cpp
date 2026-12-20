@@ -1,12 +1,13 @@
 #include "Geometry.hpp"
+#include "OutpostMaterial.hpp"
 
 namespace samples::courtyard
 {
 namespace
 {
 constexpr uint32_t Frame = 0x435966;
-constexpr uint32_t Sheet = 0xb1bfbd;
-constexpr uint32_t Glazing = 0x3c8391;
+constexpr uint32_t Sheet = OutpostAlbedo(OutpostFinish::Steel, 0xb1bfbd);
+constexpr uint32_t Glazing = OutpostAlbedo(OutpostFinish::Glass, 0x3c8391);
 constexpr uint32_t Beacon = 0xffa45a;
 
 /// @brief 甲板の上だけから見える四角い柱。上端を絞って鋼板の傾斜を表す。
@@ -45,7 +46,8 @@ void SolarWing(Geometry& world, Vec3 origin, bool detailed)
                corner(x1, z0, lift), color);
   };
   constexpr float W = 0.95f, D = 0.75f;
-  face(-W, W, -D, D, 0.0f, detailed ? 0x778a99 : 0x344e7d);
+  face(-W, W, -D, D, 0.0f,
+       detailed ? 0x778a99 : OutpostAlbedo(OutpostFinish::Solar, 0x344e7d));
   world.Quad(corner(-W, D, -0.08f), corner(W, D, -0.08f), corner(W, D, 0),
              corner(-W, D, 0), Frame);
   Tier(world, origin, 0.14f, 0.32f, 0.11f, 0.27f, 0.38f, Frame, false);
@@ -62,7 +64,8 @@ void SolarWing(Geometry& world, Vec3 origin, bool detailed)
       const float left = -W + col * (W / 2);
       const float back = -D + row * D;
       face(left + HalfGap, left + W / 2 - HalfGap, back + HalfGap,
-           back + D - HalfGap, 0.018f, Cell[(row + col) % 4]);
+           back + D - HalfGap, 0.018f,
+           OutpostAlbedo(OutpostFinish::Solar, Cell[(row + col) % 4]));
     }
   }
 }
@@ -94,7 +97,8 @@ void AddSolarOutpost(Geometry& world, Vec3 origin, bool detailed)
 void AddControlOutpost(Geometry& world, Vec3 origin, bool detailed)
 {
   const Vec3 cabin = origin + Vec3{0.12f, 0, -0.04f};
-  Tier(world, cabin, 1.28f, 0.66f, 1.20f, 0.62f, 0.62f, 0x87999f);
+  Tier(world, cabin, 1.28f, 0.66f, 1.20f, 0.62f, 0.62f,
+       OutpostAlbedo(OutpostFinish::Steel, 0x87999f));
   Tier(world, cabin + Vec3{0, 0.62f, 0}, 1.17f, 0.58f, 1.27f, 0.65f, 0.29f,
        Glazing);
   Tier(world, cabin + Vec3{0, 0.91f, 0}, 1.36f, 0.73f, 1.30f, 0.69f, 0.12f,

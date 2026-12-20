@@ -246,8 +246,9 @@ bool UseDetail(const CameraState& camera, Vec3 point, float radius, Detail mode)
     return mode == Detail::Full;
   }
   const float Depth = -(camera.view * Vec4{point, 1.0f}).z;
-  return Depth > 0 && (camera.projection[1][1] * radius * camera.height /
-                       Depth) >= (camera.height <= 240 ? 63.0f : 93.0f);
+  return Depth > 0 &&
+         (camera.projection[1][1] * radius * camera.height / Depth) >=
+             (camera.height <= 240 ? .2625f : .290625f) * camera.height;
 }
 
 unsigned BuildCourt(Geometry& world, const CameraState& camera, float time,

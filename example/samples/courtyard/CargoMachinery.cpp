@@ -2,6 +2,7 @@
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include "OutpostMaterial.hpp"
 
 namespace samples::courtyard
 {
@@ -103,7 +104,8 @@ void Crane(Geometry& g, Vec3 o, bool detailed)
   const Vec3 tip = o + Vec3{1.40f, 1.47f, 0};
   Boom(g, pivot, elbow, .105f, .12f, Silver);
   Boom(g, elbow, tip, .085f, .105f, Hull);
-  g.Box(o + Vec3{1.145f, .57f, -.18f}, o + Vec3{1.655f, .86f, .18f}, Rust);
+  g.Box(o + Vec3{1.145f, .57f, -.18f}, o + Vec3{1.655f, .86f, .18f},
+        OutpostAlbedo(OutpostFinish::Freight, Rust));
   // ワイヤを投影角に依存しない細い角柱にする。
   Stage(g, o + Vec3{1.40f, .86f, 0}, .026f, .026f, .026f, .026f, .62f,
         ShadowSteel);
@@ -118,7 +120,8 @@ void Crane(Geometry& g, Vec3 o, bool detailed)
 /// @brief 本体の寸法を変えず、近景だけに大型貨物コンテナの補強リブを足す。
 void Freight(Geometry& g, Vec3 o, uint32_t color, bool detailed)
 {
-  Stage(g, o, .55f, .32f, .55f, .32f, .53f, color);
+  Stage(g, o, .55f, .32f, .55f, .32f, .53f,
+        OutpostAlbedo(OutpostFinish::Freight, color));
   if (detailed)
   {
     for (const float x : {-.38f, -.19f, 0.f, .19f, .38f})

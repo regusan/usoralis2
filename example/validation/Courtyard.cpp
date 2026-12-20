@@ -35,14 +35,14 @@ void Save(const char* name, std::span<const Rgb565> pixels, int width,
 
 /// @brief Host設定に加え、LCDと同じ固定メモリ構成で統合デモを検証する。
 template <bool PicoProfile>
-int RenderFrames(samples::courtyard::Detail detail, bool ssr)
+int RenderFrames(samples::courtyard::Detail detail, bool ssr, bool textured)
 {
   using namespace samples::courtyard;
-  constexpr int Width = PicoProfile ? 240 : 520;
-  constexpr int Height = PicoProfile ? 240 : 320;
-  constexpr int MapWidth = PicoProfile ? 60 : 110;
-  constexpr int MapHeight = PicoProfile ? 60 : 85;
-  constexpr int MapSize = PicoProfile ? 96 : 160;
+  constexpr int Width = PicoProfile ? 240 : 720;
+  constexpr int Height = PicoProfile ? 240 : 448;
+  constexpr int MapWidth = PicoProfile ? 60 : 142;
+  constexpr int MapHeight = PicoProfile ? 60 : 110;
+  constexpr int MapSize = PicoProfile ? 96 : 224;
   constexpr int Margin = PicoProfile ? 8 : 10;
   constexpr int InsetOffset = Margin * Width + (Width - MapWidth - Margin);
   static Geometry world;
@@ -92,7 +92,7 @@ int RenderFrames(samples::courtyard::Detail detail, bool ssr)
     if (world.full ||
 
         !RenderCourt(context, Scene, Camera, Frame, FrameDepth, Dummy,
-                     LightDepth))
+                     LightDepth, {textured, !PicoProfile}))
     {
       return EXIT_FAILURE;
     }
@@ -110,7 +110,7 @@ int RenderFrames(samples::courtyard::Detail detail, bool ssr)
     {
       source.assign(colorPixels.begin(), colorPixels.end());
       const BufferView<const Rgb565> Source{source, Width, Height, Width};
-      stats = ReflectSea(Camera, Source, FrameDepth, Frame);
+      stats = ReflectSea(Camera, Source, FrameDepth, Frame, textured);
       totalChanged += stats.changed;
     }
     const Rgb565 Neighbor = colorPixels[InsetOffset - 1];
@@ -123,7 +123,9 @@ int RenderFrames(samples::courtyard::Detail detail, bool ssr)
     const std::string Suffix =
         std::to_string(static_cast<int>(Time * 100 + 0.5f)) + ".bmp";
     const std::string Name =
-        (PicoProfile ? "offshore_pico_" : "offshore_") + Suffix;
+        (PicoProfile ? "offshore_pico_"
+                     : (textured ? "offshore_" : "offshore_flat_")) +
+        Suffix;
     Save(Name.c_str(), colorPixels, Width, Height);
     if (ssr)
     {
@@ -149,7 +151,7 @@ int RenderFrames(samples::courtyard::Detail detail, bool ssr)
 int main(int argc, char** argv)
 {
   using namespace samples::courtyard;
-  bool pico = false, ssr = true;
+  bool pico = false, ssr = true, textured = true;
   Detail detail = Detail::Adaptive;
   for (int i = 1; i < argc; ++i)
   {
@@ -161,6 +163,10 @@ int main(int argc, char** argv)
     else if (Arg == "--no-ssr")
     {
       ssr = false;
+    }
+    else if (Arg == "--flat")
+    {
+      textured = false;
     }
     else if (Arg == "--lod=low")
     {
@@ -175,6 +181,6 @@ int main(int argc, char** argv)
       return EXIT_FAILURE;
     }
   }
-  return pico ? RenderFrames<true>(detail, false)
-              : RenderFrames<false>(detail, ssr);
+  return pico ? RenderFrames<true>(detail, false, textured)
+              : RenderFrames<false>(detail, ssr, textured);
 }

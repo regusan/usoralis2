@@ -29,7 +29,7 @@ inline Vec3 Reconstruct(const glm::mat4& inverse, float x, float y,
 inline ReflectionStats ReflectSea(const CameraState& camera,
                                   const BufferView<const Rgb565>& source,
                                   DepthBufferView depth,
-                                  BufferView<Rgb565> output)
+                                  BufferView<Rgb565> output, bool textured)
 {
   const glm::mat4 Transform = camera.ViewProjection();
   const glm::mat4 Inverse = glm::inverse(Transform);
@@ -60,9 +60,8 @@ inline ReflectionStats ReflectSea(const CameraState& camera,
         continue;
       }
       const Vec3 View = glm::normalize(World - camera.eye);
-      const Vec3 Normal = glm::normalize(
-          Vec3{.017f * std::sin(World.x * 4.2f + World.z * 5.1f), 1,
-               .021f * std::cos(World.x * 2.3f - World.z * 6.9f)});
+      const Vec3 Normal =
+          textured ? SampleWater(World, true).normal : Vec3{0, 1, 0};
       const Vec3 Ray = glm::reflect(View, Normal);
       float previousGap = -1.0f;
       // 始点を海面の上へずらし、海面自身が交差対象にならないようにする。
