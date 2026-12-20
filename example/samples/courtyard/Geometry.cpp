@@ -14,6 +14,7 @@ constexpr uint32_t Teal = 0x4c91a3;
 constexpr uint32_t Yellow = 0xf1c16b;
 constexpr uint32_t Rust = 0x9f4c3b;
 constexpr uint32_t Foam = 0x779da6;
+constexpr uint32_t Sea = WithMaterial(0x2f6276, SurfaceMaterial::Sea);
 
 void AddOffshorePlatforms(Geometry&, bool);
 void AddCargoMachinery(Geometry&, Vec3, bool);

@@ -1,4 +1,4 @@
-#include "OutpostMaterial.hpp"
+#include "Geometry.hpp"
 #include "SurfaceMaterials.hpp"
 
 #include <algorithm>
@@ -156,22 +156,20 @@ unsigned SampleIndex(float u, float v)
 }  // namespace
 
 /// @brief 平面を向きに応じて投影し、焼き込み済みの材質を1回参照する。
-Vec3 ShadeOutpost(uint32_t albedo, Vec3 world, Vec3 normal, Vec3 baseColor,
-                  bool rich)
+Vec3 ShadeOutpost(SurfaceMaterial material, Vec3 world, Vec3 normal,
+                  Vec3 baseColor, bool rich)
 {
-  const unsigned tag = albedo >> 24;
-  if (tag < 1u || tag > static_cast<unsigned>(OutpostFinish::Freight))
+  if (!IsOutpostMaterial(material))
   {
     return baseColor;
   }
 
-  const auto finish = static_cast<OutpostFinish>(tag);
   const bool roof = std::abs(normal.y) > .72f;
   const float axis =
       std::abs(normal.x) > std::abs(normal.z) ? world.z : world.x;
   float u = (roof ? world.x : axis) * .84f;
   float v = (roof ? world.z : world.y) * 1.20f;
-  if (finish == OutpostFinish::Solar)
+  if (material == SurfaceMaterial::Solar)
   {
     const float center = world.x < SolarDeck.x ? -1.04f : 1.04f;
     u = ((world.x - SolarDeck.x) - center) / 1.90f + .5f;
@@ -181,7 +179,7 @@ Vec3 ShadeOutpost(uint32_t albedo, Vec3 world, Vec3 normal, Vec3 baseColor,
              : SampleSolar<SolarSize / 2>(SolarSmall, u, v, false);
     return image * 1.13f + baseColor * .11f;
   }
-  else if (finish == OutpostFinish::Glass)
+  else if (material == SurfaceMaterial::Glazing)
   {
     const bool control = world.x > 0.0f;
     const float low = control ? ControlDeck.y + .62f : SolarDeck.y + 1.26f;
@@ -190,7 +188,7 @@ Vec3 ShadeOutpost(uint32_t albedo, Vec3 world, Vec3 normal, Vec3 baseColor,
     u = axis * 1.44f;
     v = std::clamp(t, 0.0f, .98f);
   }
-  else if (finish == OutpostFinish::Freight)
+  else if (material == SurfaceMaterial::Freight)
   {
     u *= 1.62f;
     v *= .95f;
@@ -200,12 +198,13 @@ Vec3 ShadeOutpost(uint32_t albedo, Vec3 world, Vec3 normal, Vec3 baseColor,
     return baseColor * (1.0f + delta * .0081f) + Vec3{.12f, .10f, .09f} * delta;
   }
 
-  const unsigned layer = tag - static_cast<unsigned>(OutpostFinish::Glass);
+  const unsigned layer = material == SurfaceMaterial::Glazing ? 0u : 1u;
   const float sample =
       rich ? Surface[layer][SampleIndex<TextureSize>(u, v)]
            : Minified[layer][SampleIndex<TextureSize / 2>(u, v)];
-  return baseColor + (finish == OutpostFinish::Glass ? Vec3(.57f, .87f, 1.14f)
-                                                     : Vec3(.90f, .99f, .96f)) *
+  return baseColor + (material == SurfaceMaterial::Glazing
+                          ? Vec3(.57f, .87f, 1.14f)
+                          : Vec3(.90f, .99f, .96f)) *
                          sample;
 }
 }  // namespace samples::courtyard

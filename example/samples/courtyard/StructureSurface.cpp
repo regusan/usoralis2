@@ -1,4 +1,3 @@
-#include "Geometry.hpp"
 #include "SurfaceMaterials.hpp"
 
 #include <algorithm>
@@ -40,10 +39,10 @@ auto Read(const Table& tile, float u, float v, bool rich, Decode decode)
 }  // namespace
 
 /// @brief 甲板の骨材、鋼板の雨筋、支柱の浅い潮位染みを塗装に重ねる。
-Vec3 ShadeStructure(uint32_t albedo, Vec3 world, Vec3 normal, Vec3 baseColor,
-                    bool rich)
+Vec3 ShadeStructure(SurfaceMaterial material, Vec3 world, Vec3 normal,
+                    Vec3 baseColor, bool rich)
 {
-  if (albedo == DeckSurface)
+  if (material == SurfaceMaterial::Deck)
   {
     const float u = world.x * 14.1f + world.z * 2.06f;
     const float v = world.z * 15.4f - world.x * 1.27f;
@@ -60,18 +59,18 @@ Vec3 ShadeStructure(uint32_t albedo, Vec3 world, Vec3 normal, Vec3 baseColor,
            Vec3{.10f, .04f, -.05f} * grain;
   }
 
-  switch (albedo)
+  switch (material)
   {
-    case 0x51636c:  // 甲板側面
-    case 0x48575a:  // 支柱
-    case 0xa4afb0:  // 縁材
-    case 0x526875:  // トラスの弦
-    case 0x80949a:  // トラスの斜材
+    case SurfaceMaterial::Coaming:
+    case SurfaceMaterial::Pile:
+    case SurfaceMaterial::Rim:
+    case SurfaceMaterial::Chord:
+    case SurfaceMaterial::Bracing:
       break;
     default:
       return baseColor;
   }
-  const bool isPile = albedo == 0x48575a;
+  const bool isPile = material == SurfaceMaterial::Pile;
   const bool horizontal = std::abs(normal.y) > .79f;
   const float u = std::abs(normal.x) > std::abs(normal.z) ? world.z : world.x;
   const float v = horizontal ? world.z * 19.0f : world.y * 30.0f;

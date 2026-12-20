@@ -10,7 +10,6 @@
 namespace samples::courtyard
 {
 using namespace usoralis;
-inline constexpr uint32_t Sea = 0x2f6276;
 
 /// @brief 設備ごとの見かけの大きさで選ぶLODと、比較用の固定LOD。
 enum class Detail
@@ -179,24 +178,24 @@ Pixel CourtyardPixel(const FragmentIn& in, const LightUniform& uniform)
   const float Distance = glm::length(EyeVector);
   const Vec3 View = EyeVector / Distance;
   Vec3 color = Expand(in.albedo);
-  if (uniform.surfaces.textured && in.albedo == Sea)
+  const SurfaceMaterial Material = MaterialOf(in.albedo);
+  if (uniform.surfaces.textured && Material == SurfaceMaterial::Sea)
   {
     color = WaterLighting(SampleWater(in.world, uniform.surfaces.rich), View,
                           uniform.direction, Sun, uniform.surfaces.rich);
   }
   else if (uniform.surfaces.textured)
   {
-    const uint32_t Surface = in.albedo >> 24u;
-    if (Surface != 0)
+    if (IsOutpostMaterial(Material))
     {
-      color = ShadeOutpost(in.albedo, in.world, in.normal, color,
+      color = ShadeOutpost(Material, in.world, in.normal, color,
                            uniform.surfaces.rich);
     }
     else
     {
-      color = ShadeStructure(in.albedo, in.world, in.normal, color,
+      color = ShadeStructure(Material, in.world, in.normal, color,
                              uniform.surfaces.rich);
-      if (in.albedo == DeckSurface && in.normal.y > .98f)
+      if (Material == SurfaceMaterial::Deck && in.normal.y > .98f)
       {
         color *= .84f;
         if (uniform.surfaces.rich)
@@ -221,13 +220,16 @@ Pixel CourtyardPixel(const FragmentIn& in, const LightUniform& uniform)
       const float HalfDot = std::max(
           glm::dot(in.normal, glm::normalize(View + uniform.direction)), 0.0f);
       const float H2 = HalfDot * HalfDot, H4 = H2 * H2, H8 = H4 * H4;
-      const float Glint = Surface == 1u || Surface == 2u ? 32.0f : 12.0f;
+      const float Glint = Material == SurfaceMaterial::Solar ||
+                                  Material == SurfaceMaterial::Glazing
+                              ? 32.0f
+                              : 12.0f;
       color += Vec3{1.0f, .974f, .89f} * (Glint * H8 * H8 * Sun);
     }
   }
   else
   {
-    if (in.albedo == Sea)
+    if (Material == SurfaceMaterial::Sea)
     {
       const auto Wave = [](float x)
       {
@@ -239,7 +241,7 @@ Pixel CourtyardPixel(const FragmentIn& in, const LightUniform& uniform)
       color *= .84f + .20f * Patches;
       color += Vec3{12, 19, 24} * Crest * Crest * (.30f + .70f * Patches);
     }
-    if (in.albedo == DeckSurface && in.normal.y > .98f)
+    if (Material == SurfaceMaterial::Deck && in.normal.y > .98f)
     {
       const float U = in.world.x * 1.05f - std::floor(in.world.x * 1.05f);
       const float V = in.world.z * .91f - std::floor(in.world.z * .91f);

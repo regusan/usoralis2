@@ -1,4 +1,5 @@
 #include "Geometry.hpp"
+#include "SurfaceMaterials.hpp"
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -10,12 +11,12 @@ namespace samples::courtyard
 {
 namespace
 {
-constexpr uint32_t Deck = DeckSurface;
-constexpr uint32_t Coaming = 0x51636c;
-constexpr uint32_t Pillar = 0x48575a;
-constexpr uint32_t Rim = 0xa4afb0;
-constexpr uint32_t Chord = 0x526875;
-constexpr uint32_t Bracing = 0x80949a;
+constexpr uint32_t Deck = WithMaterial(0x849398, SurfaceMaterial::Deck);
+constexpr uint32_t Coaming = WithMaterial(0x51636c, SurfaceMaterial::Coaming);
+constexpr uint32_t Pillar = WithMaterial(0x48575a, SurfaceMaterial::Pile);
+constexpr uint32_t Rim = WithMaterial(0xa4afb0, SurfaceMaterial::Rim);
+constexpr uint32_t Chord = WithMaterial(0x526875, SurfaceMaterial::Chord);
+constexpr uint32_t Bracing = WithMaterial(0x80949a, SurfaceMaterial::Bracing);
 constexpr uint32_t Stripe = 0xe2ae55;
 
 using Ring = std::array<Vec3, 8>;

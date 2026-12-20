@@ -11,7 +11,6 @@ inline constexpr Vec3 RobotDeck{-6.65f, 1.21f, 4.15f};
 inline constexpr Vec3 MainDeck{2.35f, 1.35f, .45f};
 inline constexpr Vec3 SolarDeck{-6.60f, 1.23f, -5.10f};
 inline constexpr Vec3 ControlDeck{5.65f, 1.43f, -5.65f};
-inline constexpr uint32_t DeckSurface = 0x849398;
 
 /// @brief 生成した面を固定長のSoAへまとめる。
 struct Geometry
