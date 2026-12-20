@@ -17,6 +17,19 @@ constexpr int Width = 384, Height = 256;
 constexpr Color Background{18, 25, 38};
 using Image = std::array<Color, Width * Height>;
 
+/// @brief ホストが所有するRGB配列を、その解像度のまま保存する。
+bool SaveImage(const char* path, std::span<const Color> pixels, int width,
+               int height)
+{
+  std::vector<example::Rgb8> rgb;
+  rgb.reserve(pixels.size());
+  for (const Color& color : pixels)
+  {
+    rgb.push_back({color.r, color.g, color.b});
+  }
+  return example::WriteBmp24(path, rgb, width, height).has_value();
+}
+
 /// @brief 画像と描画の作業領域をアプリで持つ。
 struct Canvas
 {
@@ -36,13 +49,7 @@ struct Canvas
 
   bool Save(const char* path) const
   {
-    std::vector<example::Rgb8> rgb;
-    rgb.reserve(pixels.size());
-    for (const Color& color : pixels)
-    {
-      rgb.push_back({color.r, color.g, color.b});
-    }
-    return example::WriteBmp24(path, rgb, Width, Height).has_value();
+    return SaveImage(path, pixels, Width, Height);
   }
 };
 
@@ -59,15 +66,38 @@ bool Triangle(Canvas& canvas)
 
 bool CompareTexture(Canvas& canvas)
 {
-  const auto Texture = vertex::MakeChecker();
-  if (!vertex::RenderTexture(canvas.context, canvas.View(), Texture, true) ||
+  const auto& Texture = vertex::LandingPad();
+  if (!SaveImage("texture_source.bmp", Texture.texels, vertex::Texture::Size,
+                 vertex::Texture::Size) ||
+      !vertex::RenderTexture(canvas.context, canvas.View(), Texture, true) ||
       !canvas.Save("texture_perspective.bmp"))
   {
     return false;
   }
+  const Image Reference = canvas.pixels;
   canvas.Clear();
-  return vertex::RenderTexture(canvas.context, canvas.View(), Texture, false) &&
-         canvas.Save("texture_linear.bmp");
+  if (!vertex::RenderTexture(canvas.context, canvas.View(), Texture, false) ||
+      !canvas.Save("texture_linear.bmp"))
+  {
+    return false;
+  }
+  // 三角形の被覆は同じまま、UV補間だけが模様を変える。
+  const auto isBackground = [](Color value)
+  {
+    return value.r == Background.r && value.g == Background.g &&
+           value.b == Background.b;
+  };
+  size_t changed = 0;
+  for (size_t i = 0; i < Reference.size(); ++i)
+  {
+    const auto a = Reference[i], b = canvas.pixels[i];
+    if (isBackground(a) != isBackground(b))
+    {
+      return false;
+    }
+    changed += a.r != b.r || a.g != b.g || a.b != b.b;
+  }
+  return changed > 1000;
 }
 
 bool ComparePacked(Canvas& canvas)

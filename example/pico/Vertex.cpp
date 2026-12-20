@@ -37,7 +37,7 @@ int main()
   }
 #else
 #if defined(SAMPLE_VERTEX_TEXTURE)
-  const auto Texture = vertex::MakeChecker();
+  const auto& Texture = vertex::LandingPad();
 #endif
   bool first = true;
   for (;;)

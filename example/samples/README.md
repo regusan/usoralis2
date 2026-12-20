@@ -68,7 +68,7 @@ Pico 2の単コア実行に限り、隣接するscratchバンクを合わせた8
 | --- | --- |
 | `triangle`・`mesh` | 単一のRGB565で三角形、UVとライティングの切り替え |
 | `bunny` | LOD3（1,024三角形）を3方向から描画 |
-| `texture`・`packed`・`arm` | 補間方式を交互表示、圧縮頂点とfloatの交互表示、3ボーンを往復 |
+| `texture`・`packed`・`arm` | 矢印テクスチャの透視補正と線形補間を交互表示、圧縮頂点とfloatの交互表示、3ボーンのロボットアーム |
 | `wire`・`d16`・`minimap` | 画素距離の線、深度の量子化、stride付きの部分ビュー |
 | `shadow`・`portal` | 64×64シャドウマップ、別の画面をD16で合成 |
 | `depth-cutout`・`hiz` | `discard`／`DepthState` で同じ色面を2パスに再利用、8×8画素単位のHi-Z |

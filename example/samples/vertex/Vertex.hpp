@@ -60,7 +60,7 @@ inline TexturedOut TextureVertex(const TexturedVertex& in, const Empty&)
 /// @brief 小さいアプリ内テクスチャから最近傍で読み出す。
 struct Texture
 {
-  static constexpr int Size = 16;
+  static constexpr int Size = 64;
   std::array<Color, Size * Size> texels;
 
   Color Sample(Vec2 uv) const
@@ -109,15 +109,16 @@ struct ArmInput
 {
   Vec2 bindPosition;
   uint8_t bone;
+  uint8_t material;
 };
 struct ArmOutput
 {
   Vec4 clipPosition;
-  uint8_t bone;
+  uint8_t material;
 };
 struct ArmPixelInput
 {
-  USORALIS_INTERPOLATION(Flat) uint8_t bone;
+  USORALIS_INTERPOLATION(Flat) uint8_t material;
 };
 struct BoneTransform
 {
@@ -126,7 +127,7 @@ struct BoneTransform
 };
 struct Skeleton
 {
-  std::array<BoneTransform, 3> bones;
+  std::array<BoneTransform, 4> bones;
   float aspectCorrection;
 };
 
@@ -137,22 +138,24 @@ inline ArmOutput SkinVertex(const ArmInput& in, const Skeleton& skeleton)
   const Vec2 Across{-bone.along.y, bone.along.x};
   const Vec2 World =
       bone.origin + in.bindPosition.x * bone.along + in.bindPosition.y * Across;
-  return {{World.x * skeleton.aspectCorrection, World.y, 0, 1}, in.bone};
+  return {{World.x * skeleton.aspectCorrection, World.y, 0, 1}, in.material};
 }
 
 template <class Pixel>
 Pixel BonePixel(const ArmPixelInput& in, const Empty&)
 {
-  constexpr Color Colors[] = {{85, 212, 220}, {255, 162, 76}, {241, 93, 139}};
-  return Pixel{Colors[in.bone]};
+  constexpr Color Colors[] = {{35, 48, 60},    {73, 98, 110},  {135, 165, 172},
+                              {182, 71, 26},   {244, 137, 48}, {255, 203, 110},
+                              {218, 233, 220}, {73, 214, 195}};
+  return Pixel{Colors[in.material]};
 }
 
 /// @brief .cppにあるサンプルアセットを参照する。
 Mesh TextureGeometry();
 Mesh PackedGeometry(bool packed);
 Mesh ArmGeometry();
-/// @brief チェッカーのデータを生成する。ランナーが保有する。
-Texture MakeChecker();
+/// @brief UV方向を見分けられる着陸標識の静的なテクスチャを参照する。
+const Texture& LandingPad();
 /// @brief 伸ばした腕の姿勢を時間とアスペクト比から計算する。
 Skeleton Pose(float time, float aspect);
 

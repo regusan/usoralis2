@@ -27,9 +27,9 @@ CTest では画像を `build/validation/output/<テスト名>/` に出力する�
 | 実行ファイルと引数 | 出力 | 確かめること |
 | --- | --- | --- |
 | `app_vertex_demo triangle` | `triangle.bmp` | パススルー VS、単色 PS、三角形1枚の最小構成。 |
-| `app_vertex_demo texture` | `texture_perspective.bmp`、`texture_linear.bmp` | 同じテクスチャと PS で、透視補正と画面線形の違いを見る。 |
+| `app_vertex_demo texture` | `texture_source.bmp`、`texture_perspective.bmp`、`texture_linear.bmp` | 斜めに見下ろす64×64の着陸標識。2枚の三角形で、同じ矢印と縁取りが透視補正の有無によりどう歪むか比較する。 |
 | `app_vertex_demo packed` | `packed.bmp`、`float.bmp` | XY を `int16_t × 2` に圧縮して VS で復元。XY の容量は8→4バイトで、同じ格子上の float 版と画素が一致する。 |
-| `app_vertex_demo arm` | `arm_00.bmp` ～ `arm_11.bmp` | 肩・肘・手首の親子変換を Uniform で渡す。頂点はそれぞれ1本のボーンに従う剛体スキニング。 |
+| `app_vertex_demo arm` | `arm_00.bmp` ～ `arm_11.bmp` | 固定台、肩、肘、二股グリッパーのある組立用ロボットアーム。頂点は1本のボーンだけに追従し、材質は関節の姿勢と独立。 |
 
 `app_probes_demo wire` は対辺までの画素距離を線形補間して `wireframe.bmp` を描く。三角形の内部にも深度を書き、後ろの辺を隠す。ネイティブの線描画モードではない。`app_probes_demo d16` は `d16_precision.bmp` に、D16で同値になる0.25段差と区別できる2段差を比較する。同値の場合のみ先に描いた方が残ることを深度読み戻しで確認する。
 
