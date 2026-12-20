@@ -85,9 +85,9 @@ template <class Texel>
   }
   if (palette.size() < 256)
   {
-    for (const auto& Block : indexed)
+    for (const auto& block : indexed)
     {
-      for (const auto Index : Block)
+      for (const auto Index : block)
       {
         if (Index >= palette.size())
         {
