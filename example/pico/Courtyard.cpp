@@ -2,7 +2,7 @@
 #include <samples/courtyard/Geometry.hpp>
 #include "SampleDisplay.hpp"
 
-/// @brief 中庭を2パスで描き、画面の右上に平面図を重ねる。
+/// @brief プラットフォームを描き、同じメッシュを真上から重ねる。
 int main()
 {
   using namespace usoralis;
@@ -24,23 +24,21 @@ int main()
   const BufferView Inset{
       std::span{pixels}.subspan(InsetTop * LcdWidth + InsetLeft), InsetSide,
       InsetSide, LcdWidth};
-  const auto Cart = CartPosition(Time);
+  const auto Camera = MakeCamera(LcdWidth, LcdHeight, Time);
   DrawSky(Target);
   depth.fill(0xffffu);
   shadowDepth.fill(0xffffu);
-  BuildCourt(geometry, Cart, Time);
+  (void)BuildCourt(geometry, Camera, Time, Detail::Adaptive);
   const auto World = geometry.Streams();
+  const auto Scene = geometry.View(World);
   if (geometry.full ||
-      !RenderCourt(context, geometry.View(World), Time, Target,
-                   LcdDepthView(depth),
+      !RenderCourt(context, Scene, Camera, Target, LcdDepthView(depth),
                    {dummy, ShadowSize, ShadowSize, ShadowSize},
                    {shadowDepth, ShadowSize, ShadowSize, ShadowSize}))
   {
     return 1;
   }
-  BuildMap(geometry, Cart);
-  const auto Map = geometry.Streams();
-  if (geometry.full || !RenderMap(context, geometry.View(Map), Inset))
+  if (!RenderMap(context, Scene, Inset, shadowDepth))
   {
     return 1;
   }

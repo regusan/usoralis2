@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `mesh/`・`bunny/` | 基本メッシュとBunnyのシェーダー、メッシュ束縛、描画 | `../bmp/main.cpp`・`../bmp/Bunny.cpp` |
 | `vertex/`・`probes/` | テクスチャの補間、頂点圧縮、ボーン描画、ワイヤーフレーム・D16の挙動 | `Vertex.cpp`・`Probes.cpp` |
-| `layout/`・`courtyard/` | ストライド付きミニマップ、シャドウ、ポータル、それらを使う中庭 | `Layout.cpp`・`Courtyard.cpp` |
+| `layout/`・`courtyard/` | ストライド付きミニマップ、シャドウ、ポータル、それらを使う海上搬送基地 | `Layout.cpp`・`Courtyard.cpp` |
 | `composition/`・`deferred/` | デカール・半透明合成、G-buffer・ID・選択表示 | `Composition.cpp`・`Deferred.cpp` |
 | `hiz/`・`tile/`・`tile_deferred/` | 深度階層、タイル振り分け、可視IDの確定と着色 | `HiZ.cpp`・`Tile.cpp`・`TileDeferred.cpp` |
 | `depth_cutout/` | カットアウトと深度プリパス（公開API版とアプリ実装版） | `DepthCutout.cpp` |
@@ -75,7 +75,7 @@ Pico 2の単コア実行に限り、隣接するscratchバンクを合わせた8
 | `tile`・`tile-deferred` | 16×16のタイルを再利用し、RGB565は16行分ずつ作って送信 |
 | `deferred` | 4バイトのG-bufferとD16。照明後はRGB565を1行ずつ出力 |
 | `decal`・`transparency` | D16からデカールを投影、半透明は16行ずつ処理 |
-| `ibl`・`courtyard` | [スタジオ照明](ibl/README.md)の拡散はAmbient Cube、鏡面だけキューブを参照。中庭を改装したロボット搬入ヤードは96×96シャドウと60×60ミニマップの静止画 |
+| `ibl`・`courtyard` | [スタジオ照明](ibl/README.md)の拡散はAmbient Cube、鏡面だけキューブを参照。海上搬送基地は96×96シャドウと真上の60×60ミニマップを使う静止画（SSRはホストのみ） |
 | `screen-space` | 128×128でSSAO・SSR・移動カメラTAAを検証し、240×240へ拡大して順番に表示 |
 
 通常の240×240ターゲットはRGB565・D16それぞれ112.5 KiBで、必要な面だけサンプル側が確保する。

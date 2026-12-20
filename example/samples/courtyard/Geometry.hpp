@@ -7,6 +7,12 @@
 namespace samples::courtyard
 {
 using namespace usoralis;
+inline constexpr Vec3 RobotDeck{-6.65f, 1.21f, 4.15f};
+inline constexpr Vec3 MainDeck{2.35f, 1.35f, .45f};
+inline constexpr Vec3 SolarDeck{-6.60f, 1.23f, -5.10f};
+inline constexpr Vec3 ControlDeck{5.65f, 1.43f, -5.65f};
+inline constexpr uint32_t DeckSurface = 0x849398;
+
 /// @brief 生成した面を固定長のSoAへまとめる。
 struct Geometry
 {
@@ -29,8 +35,9 @@ struct Geometry
   Mesh View(std::span<const Stream> streams) const;
 };
 
-/// @brief 中庭の資材を、呼び出し側が所有する配列へ構築する。
-void BuildCourt(Geometry& world, Vec3 cart, float time);
-/// @brief 平面図の資材を、呼び出し側が所有する配列へ構築する。
-void BuildMap(Geometry& map, Vec3 cart);
+/// @brief 各設備を距離に応じた細かさで、1つの固定長ストリームに構築する。
+struct CameraState;
+enum class Detail;
+[[nodiscard]] unsigned BuildCourt(Geometry& world, const CameraState& camera,
+                                  float time, Detail mode);
 }  // namespace samples::courtyard

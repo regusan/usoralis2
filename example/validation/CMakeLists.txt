@@ -60,7 +60,9 @@ add_demo(app_composition_demo Composition.cpp)
 add_demo(app_probes_demo Probes.cpp)
 target_sources(app_probes_demo PRIVATE ../samples/probes/Probes.cpp)
 add_demo(courtyard Courtyard.cpp)
-target_sources(courtyard PRIVATE ../samples/courtyard/Geometry.cpp)
+target_sources(courtyard PRIVATE ../samples/courtyard/Geometry.cpp
+    ../samples/courtyard/OffshorePlatforms.cpp ../samples/courtyard/CargoMachinery.cpp
+    ../samples/courtyard/Outposts.cpp)
 
 add_demo_test(ibl app_ibl_demo)
 add_demo_test(deferred app_deferred_demo)
@@ -75,6 +77,7 @@ add_demo_test(probes-wireframe app_probes_demo wire)
 add_demo_test(probes-d16 app_probes_demo d16)
 add_demo_test(courtyard courtyard)
 add_demo_test(courtyard-pico-profile courtyard --pico)
+add_demo_test(courtyard-low-profile courtyard --lod=low --no-ssr)
 
 option(USORALIS_VALIDATION_NATIVE_DEPTH
        "Validate the prepass with native discard and DepthState" OFF)

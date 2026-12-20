@@ -4,12 +4,44 @@
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 #include <usoralis/Renderer.hpp>
+#include "Geometry.hpp"
 
 namespace samples::courtyard
 {
 using namespace usoralis;
-inline constexpr uint32_t Ground = 0x788082;
-inline constexpr uint32_t Walk = 0xa3a49a;
+inline constexpr uint32_t Sea = 0x2f6276;
+
+/// @brief 設備ごとの見かけの大きさで選ぶLODと、比較用の固定LOD。
+enum class Detail
+{
+  Adaptive,
+  Full,
+  Low,
+};
+
+/// @brief 本描画・LOD・画面空間反射で共有するカメラ。
+struct CameraState
+{
+  glm::mat4 view, projection;
+  Vec3 eye;
+  int height;
+
+  [[nodiscard]] glm::mat4 ViewProjection() const
+  {
+    return projection * view;
+  }
+};
+
+/// @brief 参照画の俯瞰に合わせ、正方形のLCDでも主要な設備を画角に残す。
+inline CameraState MakeCamera(int width, int height, float time)
+{
+  const Vec3 Eye{8.35f - 3.30f * time, 14.0f - .80f * time, 19.8f};
+  constexpr Vec3 Target{-.3f, .85f, -.74f};
+  const float Aspect = static_cast<float>(width) / height;
+  const float Fov = 2.0f * std::atan(std::max(.306f, .488f / Aspect));
+  return {glm::lookAtRH(Eye, Target, Vec3{0, 1, 0}),
+          glm::perspectiveRH_NO(Fov, Aspect, .55f, 77.0f), Eye, height};
+}
 /// @brief アプリが組み立てる頂点と面情報。
 struct VertexIn
 {
@@ -127,7 +159,7 @@ inline float Visibility(Vec3 world, Vec3 normal, float ndotl,
   return static_cast<float>(n) * 0.25f;
 }
 
-/// @brief 石や小物を拡散反射・影・距離フォグで描く。
+/// @brief 鉄骨と海面を拡散反射・影・距離フォグで描く。
 template <class Pixel>
 Pixel CourtyardPixel(const FragmentIn& in, const LightUniform& uniform)
 {
@@ -135,19 +167,31 @@ Pixel CourtyardPixel(const FragmentIn& in, const LightUniform& uniform)
   const float Sun =
       Cosine > 0.0f ? Visibility(in.world, in.normal, Cosine, uniform) : 0.0f;
   Vec3 color = Expand(in.albedo);
-  if (in.albedo == Ground || in.albedo == Walk)
+  if (in.albedo == Sea)
   {
-    const int X = static_cast<int>(std::floor(in.world.x * 1.2f));
-    const int Z = static_cast<int>(std::floor(in.world.z * 1.2f));
-    const float U = in.world.x * 1.2f - std::floor(in.world.x * 1.2f);
-    const float V = in.world.z * 1.2f - std::floor(in.world.z * 1.2f);
-    color *=
-        (U < 0.055f || V < 0.055f) ? 0.86f : (((X + Z) & 1) ? 0.94f : 1.0f);
+    const auto Wave = [](float x)
+    {
+      return 1.0f - std::abs(2.0f * (x - std::floor(x)) - 1.0f);
+    };
+    const float Patches = Wave(in.world.x * .108f - in.world.z * .23f);
+    const float Drift = .66f * Wave(in.world.x * .19f + in.world.z * .37f);
+    const float Crest = Wave(in.world.x * .27f + in.world.z * 1.79f + Drift);
+    color *= .84f + .20f * Patches;
+    color += Vec3{12, 19, 24} * Crest * Crest * (.30f + .70f * Patches);
+  }
+  if (in.albedo == DeckSurface && in.normal.y > .98f)
+  {
+    const float U = in.world.x * 1.05f - std::floor(in.world.x * 1.05f);
+    const float V = in.world.z * .91f - std::floor(in.world.z * .91f);
+    if (U < .037f || V < .037f)
+    {
+      color *= .80f;
+    }
   }
   color *=
       Vec3{0.48f, 0.52f, 0.60f} + Vec3{0.60f, 0.50f, 0.37f} * (Sun * Cosine);
   const float Fog = std::clamp(
-      (glm::length(in.world - uniform.eye) - 7.0f) * 0.022f, 0.0f, 0.29f);
+      (glm::length(in.world - uniform.eye) - 18.0f) * 0.016f, 0.0f, 0.30f);
   color = glm::mix(color, Vec3{112, 157, 181}, Fog);
   color = glm::clamp(color, Vec3{0}, Vec3{255});
   return {static_cast<uint8_t>(color.r), static_cast<uint8_t>(color.g),
@@ -160,12 +204,6 @@ template <class Pixel>
 inline constexpr auto Lit = MakePixelShader<CourtyardPixel<Pixel>>();
 template <class Pixel>
 inline constexpr auto FlatMap = MakePixelShader<MapPixel<Pixel>>();
-
-/// @brief 積み込みセルへ入る台車の位置。
-inline Vec3 CartPosition(float time)
-{
-  return {1.05f, 0, 1.74f - 2.17f * time};
-}
 
 /// @brief 呼び出し側のフレームの幅とストライドに沿って空を描く。
 template <class Pixel>
@@ -184,26 +222,24 @@ void DrawSky(BufferView<Pixel> frame)
 /// @brief
 /// ライトの深度パスと本描画を行う。深度面は呼び出し側が事前にクリアする。
 template <class Pixel>
-bool RenderCourt(RenderContext& context, const Mesh& scene, float time,
-                 BufferView<Pixel> frame, DepthBufferView eyeDepth,
-                 BufferView<Rgb565> dummy, DepthBufferView lightDepth)
+bool RenderCourt(RenderContext& context, const Mesh& scene,
+                 const CameraState& camera, BufferView<Pixel> frame,
+                 DepthBufferView eyeDepth, BufferView<Rgb565> dummy,
+                 DepthBufferView lightDepth)
 {
   constexpr ConstantUniform Black{{0, 0, 0}};
   Pipeline shadowPipeline, litPipeline;
   MeshBinding binding;
-  const Vec3 Eye{1.55f - 2.05f * time, 3.31f, 6.38f};
-  const Vec3 Light{-5.75f + 8.5f * time, 7.2f, 2.7f - 6.0f * time};
-  const VertexUniform Camera{
-      glm::perspectiveRH_NO(glm::radians(54.0f),
-                            float(frame.width) / frame.height, 0.12f, 32.0f) *
-      glm::lookAtRH(Eye, Vec3{0.08f, 1.37f, -1.15f}, Vec3{0, 1, 0})};
+  constexpr Vec3 Light{-11.5f, 19.0f, 12.0f};
+  constexpr Vec3 Target{-0.8f, 0, -0.6f};
+  const VertexUniform Camera{camera.ViewProjection()};
   const VertexUniform ShadowView{
-      glm::orthoRH_NO(-10.0f, 10.0f, -10.0f, 10.0f, 0.1f, 30.0f) *
-      glm::lookAtRH(Light, Vec3{0, 0, -0.5f}, Vec3{0, 1, 0})};
+      glm::orthoRH_NO(-14.0f, 14.0f, -12.0f, 12.0f, .3f, 46.0f) *
+      glm::lookAtRH(Light, Target, Vec3{0, 1, 0})};
   const LightUniform LightState{
       ShadowView.viewProjection,
       glm::transpose(glm::inverse(glm::mat3{ShadowView.viewProjection})),
-      glm::normalize(Light - Vec3{0, 0, -0.5f}), Eye, lightDepth};
+      glm::normalize(Light - Target), camera.eye, lightDepth};
   return PreparePipeline(shadowPipeline, Vertex(ShadowView), Constant(Black)) ==
              DrawResult::Success &&
          PreparePipeline(litPipeline, Vertex(Camera), Lit<Pixel>(LightState)) ==
@@ -215,19 +251,44 @@ bool RenderCourt(RenderContext& context, const Mesh& scene, float time,
               Lit<Pixel>(LightState), frame, &eyeDepth) == DrawResult::Success;
 }
 
-/// @brief 呼び出し側が指定した部分ビューへ平面図を描く。
+/// @brief 同じメッシュを真上から描く。照明パス後の影用深度を再利用する。
 template <class Pixel>
 bool RenderMap(RenderContext& context, const Mesh& mesh,
-               BufferView<Pixel> inset)
+               BufferView<Pixel> inset, std::span<uint16_t> reusableDepth)
 {
+  const int Width = inset.width - 2, Height = inset.height - 2;
+  if (Width <= 0 || Height <= 0 ||
+      reusableDepth.size() < static_cast<size_t>(Width) * Height)
+  {
+    return false;
+  }
+  constexpr Pixel Border{0xe1, 0xc6, 0xa1};
+  std::fill_n(inset.pixels.begin(), inset.width, Border);
+  std::fill_n(inset.pixels.begin() + (inset.height - 1) * inset.stride,
+              inset.width, Border);
+  for (int y = 1; y + 1 < inset.height; ++y)
+  {
+    inset.pixels[y * inset.stride] = Border;
+    inset.pixels[y * inset.stride + inset.width - 1] = Border;
+  }
+  auto depthPixels = reusableDepth.first(static_cast<size_t>(Width) * Height);
+  std::fill(depthPixels.begin(), depthPixels.end(), uint16_t{0xffff});
+  const BufferView Interior{inset.pixels.subspan(inset.stride + 1), Width,
+                            Height, inset.stride};
+  const DepthBufferView Depth{depthPixels, Width, Height,
+                              static_cast<size_t>(Width)};
   constexpr Empty MapUniform{};
-  constexpr VertexUniform Identity{glm::mat4{1}};
+  const VertexUniform Overhead{
+      glm::orthoRH_NO(-12.4f, 12.4f, -8.6f, 8.6f, 0.1f, 26.0f) *
+      glm::lookAtRH(Vec3{-.30f, 20, -.70f}, Vec3{-.30f, 0, -.70f},
+                    Vec3{0, 0, -1})};
   Pipeline pipeline;
   MeshBinding binding;
-  return PreparePipeline(pipeline, Vertex(Identity),
+  return PreparePipeline(pipeline, Vertex(Overhead),
                          FlatMap<Pixel>(MapUniform)) == DrawResult::Success &&
          BindMesh(binding, pipeline, mesh) == DrawResult::Success &&
-         Draw(context, pipeline, binding, Vertex(Identity),
-              FlatMap<Pixel>(MapUniform), inset) == DrawResult::Success;
+         Draw(context, pipeline, binding, Vertex(Overhead),
+              FlatMap<Pixel>(MapUniform), Interior,
+              &Depth) == DrawResult::Success;
 }
 }  // namespace samples::courtyard

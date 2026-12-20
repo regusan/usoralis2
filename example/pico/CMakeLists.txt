@@ -65,7 +65,9 @@ add_pico_sample(usoralis-pico-mesh Mesh.cpp ../samples/mesh/MeshScene.cpp)
 add_pico_sample(usoralis-pico-bunny Bunny.cpp)
 target_include_directories(usoralis-pico-bunny PRIVATE ../assets)
 
-add_pico_sample(usoralis-pico-courtyard Courtyard.cpp ../samples/courtyard/Geometry.cpp)
+add_pico_sample(usoralis-pico-courtyard Courtyard.cpp ../samples/courtyard/Geometry.cpp
+    ../samples/courtyard/OffshorePlatforms.cpp ../samples/courtyard/CargoMachinery.cpp
+    ../samples/courtyard/Outposts.cpp)
 add_pico_sample(usoralis-pico-ibl Ibl.cpp ../samples/ibl/IblAssets.cpp)
 add_pico_sample(usoralis-pico-decal Composition.cpp)
 target_compile_definitions(usoralis-pico-decal PRIVATE SAMPLE_COMPOSITION_DECAL)

@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 #include "../samples/courtyard/Geometry.hpp"
+#include "../samples/courtyard/SeaReflection.hpp"
 #include "BmpWriter.hpp"
 
 namespace
@@ -32,16 +33,16 @@ void Save(const char* name, std::span<const Rgb565> pixels, int width,
   }
 }
 
-/// @brief Host標準とPico 2相当の解像度で、影と平面図まで描画する。
+/// @brief Host設定に加え、LCDと同じ固定メモリ構成で統合デモを検証する。
 template <bool PicoProfile>
-int RenderFrames()
+int RenderFrames(samples::courtyard::Detail detail, bool ssr)
 {
   using namespace samples::courtyard;
-  constexpr int Width = PicoProfile ? 240 : 400;
-  constexpr int Height = PicoProfile ? 240 : 256;
-  constexpr int MapWidth = PicoProfile ? 60 : 90;
-  constexpr int MapHeight = PicoProfile ? 60 : 70;
-  constexpr int MapSize = PicoProfile ? 96 : 128;
+  constexpr int Width = PicoProfile ? 240 : 520;
+  constexpr int Height = PicoProfile ? 240 : 320;
+  constexpr int MapWidth = PicoProfile ? 60 : 110;
+  constexpr int MapHeight = PicoProfile ? 60 : 85;
+  constexpr int MapSize = PicoProfile ? 96 : 160;
   constexpr int Margin = PicoProfile ? 8 : 10;
   constexpr int InsetOffset = Margin * Width + (Width - MapWidth - Margin);
   static Geometry world;
@@ -58,69 +59,122 @@ int RenderFrames()
   const BufferView Dummy{dummyColor, MapSize, MapSize, MapSize};
   const DepthBufferView LightDepth{lightDepth, MapSize, MapSize, MapSize};
   constexpr std::array Times{0.0f, 0.42f, 0.84f};
+  const auto TestCamera = MakeCamera(Width, Height, Times[1]);
+  (void)BuildCourt(world, TestCamera, Times[1], Detail::Low);
+  const size_t LowTriangles = world.indexCount / 3;
+  if (world.full)
+  {
+    return EXIT_FAILURE;
+  }
+  (void)BuildCourt(world, TestCamera, Times[1], Detail::Full);
+  const size_t FullTriangles = world.indexCount / 3;
+  if (world.full || LowTriangles >= FullTriangles)
+  {
+    std::cerr << "LODで面数が減らないか、固定長領域を超えた\n";
+    return EXIT_FAILURE;
+  }
+  std::cout << "LOD: " << FullTriangles << " -> " << LowTriangles
+            << " triangles\n";
+  std::vector<Rgb565> source;
+  size_t totalChanged = 0;
+  bool sawMixedDetail = false;
   for (const float Time : Times)
   {
-    const auto Cart = CartPosition(Time);
+    const auto Camera = MakeCamera(Width, Height, Time);
     DrawSky(Frame);
     eyeDepth.fill(0xffffu);
     lightDepth.fill(0xffffu);
-    BuildCourt(world, Cart, Time);
+    const unsigned DetailMask = BuildCourt(world, Camera, Time, detail);
+    sawMixedDetail |= DetailMask != 0 && DetailMask != 31;
     const auto WorldStreams = world.Streams();
     const Mesh Scene = world.View(WorldStreams);
     const auto TriangleCount = Scene.indices.size() / 3;
-    if (world.full || !RenderCourt(context, Scene, Time, Frame, FrameDepth,
-                                   Dummy, LightDepth))
+    if (world.full ||
+
+        !RenderCourt(context, Scene, Camera, Frame, FrameDepth, Dummy,
+                     LightDepth))
     {
       return EXIT_FAILURE;
     }
-    if (std::count_if(eyeDepth.begin(), eyeDepth.end(),
-                      [](uint16_t z)
-                      {
-                        return z != 0xffffu;
-                      }) < 1000)
+    const auto Covered = [](uint16_t z)
     {
-      std::cerr << "中庭に有効な描画画素がない\n";
+      return z != 0xffffu;
+    };
+    if (std::count_if(eyeDepth.begin(), eyeDepth.end(), Covered) < 1000 ||
+        std::count_if(lightDepth.begin(), lightDepth.end(), Covered) < 100)
+    {
       return EXIT_FAILURE;
     }
-    if (std::count_if(lightDepth.begin(), lightDepth.end(),
-                      [](uint16_t z)
-                      {
-                        return z != 0xffffu;
-                      }) < 100)
+    ReflectionStats stats;
+    if (ssr)
     {
-      std::cerr << "ライトの深度面に有効な画素がない\n";
-      return EXIT_FAILURE;
+      source.assign(colorPixels.begin(), colorPixels.end());
+      const BufferView<const Rgb565> Source{source, Width, Height, Width};
+      stats = ReflectSea(Camera, Source, FrameDepth, Frame);
+      totalChanged += stats.changed;
     }
     const Rgb565 Neighbor = colorPixels[InsetOffset - 1];
-    BuildMap(world, Cart);
-    const auto MapStreams = world.Streams();
-    if (world.full || !RenderMap(context, world.View(MapStreams), Inset) ||
+    if (!RenderMap(context, Scene, Inset, lightDepth) ||
         colorPixels[InsetOffset].value != Rgb565{0xe1, 0xc6, 0xa1}.value ||
         colorPixels[InsetOffset - 1].value != Neighbor.value)
     {
       return EXIT_FAILURE;
     }
-    const std::string Name =
-        (PicoProfile ? "courtyard_pico_" : "courtyard_") +
+    const std::string Suffix =
         std::to_string(static_cast<int>(Time * 100 + 0.5f)) + ".bmp";
+    const std::string Name =
+        (PicoProfile ? "offshore_pico_" : "offshore_") + Suffix;
     Save(Name.c_str(), colorPixels, Width, Height);
-    std::cout << Name << ": " << TriangleCount << " triangles\n";
+    if (ssr)
+    {
+      for (int y = 0; y < MapHeight; ++y)
+      {
+        const auto Begin = InsetOffset + y * Width;
+        std::copy_n(colorPixels.begin() + Begin, MapWidth,
+                    source.begin() + Begin);
+      }
+      Save(("offshore_no_ssr_" + Suffix).c_str(), source, Width, Height);
+    }
+    std::cout << Name << ": " << TriangleCount << " triangles, detail "
+              << DetailMask << ", SSR " << stats.hits << " hits, "
+              << stats.changed << " changed pixels\n";
   }
-  return EXIT_SUCCESS;
+  const bool LodWorked = detail != Detail::Adaptive || sawMixedDetail;
+  return LodWorked && (!ssr || totalChanged > 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 }  // namespace
 
-/// @brief --picoでPico 2設定の出力もホスト上で再現する。
+/// @brief 引数でPico相当、LOD、SSRなしの比較を切り替える。
 int main(int argc, char** argv)
 {
-  if (argc == 1)
+  using namespace samples::courtyard;
+  bool pico = false, ssr = true;
+  Detail detail = Detail::Adaptive;
+  for (int i = 1; i < argc; ++i)
   {
-    return RenderFrames<false>();
+    const std::string_view Arg{argv[i]};
+    if (Arg == "--pico")
+    {
+      pico = true;
+    }
+    else if (Arg == "--no-ssr")
+    {
+      ssr = false;
+    }
+    else if (Arg == "--lod=low")
+    {
+      detail = Detail::Low;
+    }
+    else if (Arg == "--lod=full")
+    {
+      detail = Detail::Full;
+    }
+    else
+    {
+      return EXIT_FAILURE;
+    }
   }
-  if (argc == 2 && std::string_view{argv[1]} == "--pico")
-  {
-    return RenderFrames<true>();
-  }
-  return EXIT_FAILURE;
+  return pico ? RenderFrames<true>(detail, false)
+              : RenderFrames<false>(detail, ssr);
 }
