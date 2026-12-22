@@ -5,6 +5,8 @@
 #include <cstring>
 #if !defined(USORALIS_STATIC_ANALYSIS)
 #include <meta>
+#include <ranges>
+#include <vector>
 #endif
 #include <utility>
 
@@ -57,6 +59,81 @@ constexpr void Fields(F f)
 template <class T, auto M>
 using MemberType = std::remove_cvref_t<decltype(std::declval<T&>().*M)>;
 
+template <class T>
+struct VaryingType
+{
+  using Type = T;
+  static constexpr bool HasGradient = false;
+};
+
+template <class T>
+struct VaryingType<Gradient<T>>
+{
+  using Type = T;
+  static constexpr bool HasGradient = true;
+};
+
+// Gradientを使わない場合は元の型のまま。使う場合のみ、値だけを運ぶ型を生成する。
+// これにより頂点キャッシュだけでなくクリップ、属性平面、スパンの一時値もTの幅。
+#if !defined(USORALIS_STATIC_ANALYSIS)
+// clang-format off
+template <class In>
+struct PixelVaryings
+{
+  struct Compact;
+  static constexpr bool HasGradient = []
+  {
+    bool result = false;
+    Fields<In>([&]<auto M, Interpolation>(std::string_view)
+    {
+      result |= VaryingType<MemberType<In, M>>::HasGradient;
+    });
+    return result;
+  }();
+  consteval
+  {
+    if constexpr (HasGradient)
+    {
+      std::vector<std::meta::info> fields;
+      Fields<In>([&]<auto M, Interpolation Mode>(std::string_view name)
+      {
+        using T = typename VaryingType<MemberType<In, M>>::Type;
+        fields.push_back(std::meta::data_member_spec(^^T, {
+            .name = name, .annotations = {std::meta::reflect_constant(Mode)}}));
+      });
+      std::meta::define_aggregate(^^Compact, fields);
+    }
+  }
+  using Type = std::conditional_t<HasGradient, Compact, In>;
+};
+
+/// @brief 同じ宣言順で生成したRawのフィールドとPS入力のフィールドを対応させる。
+template <class In, class Raw, class F>
+constexpr void PairedFields(F f)
+{
+  constexpr auto Members = std::define_static_array(std::meta::nonstatic_data_members_of(
+      ^^In, std::meta::access_context::current()));
+  constexpr auto RawMembers = std::define_static_array(std::meta::nonstatic_data_members_of(
+      ^^Raw, std::meta::access_context::current()));
+  template for (constexpr auto I : std::views::iota(size_t{0}, Members.size()))
+  {
+    constexpr auto M = Members[I], R = RawMembers[I];
+    f.template operator()<&[:M:], &[:R:], GetMode<M>()>();
+  }
+}
+// clang-format on
+#else
+template <class In>
+struct PixelVaryings
+{
+  using Type = In;
+};
+template <class In, class Raw, class F>
+constexpr void PairedFields(F)
+{
+}
+#endif
+
 // 属性名を32bit FNV-1aで識別する。衝突対策として照合時は名前も比較する。
 /// @brief 属性名の32bit FNV-1aハッシュを求める。
 constexpr uint32_t Hash(std::string_view s)
@@ -73,6 +150,8 @@ constexpr uint32_t Hash(std::string_view s)
 template <AttributeValue T>
 constexpr AttributeDesc DescribeField(std::string_view name)
 {
+  static_assert(!VaryingType<T>::HasGradient,
+                "Gradient<T> belongs on a pixel input only");
   return {name, Hash(name), TypeOf<T>(), sizeof(T), alignof(T)};
 }
 
@@ -278,7 +357,8 @@ constexpr auto MakePixelShader()
   using S = detail::Signature<decltype(Main)>;
   return detail::Shader<detail::PixelDesc, typename S::Uniform,
                         typename detail::PixelOutput<typename S::Out>::Pixel>{
-      {detail::Attributes<typename S::In>, &detail::RasterKernel<Main>}};
+      {detail::Attributes<typename detail::PixelVaryings<typename S::In>::Type>,
+       &detail::RasterKernel<Main>}};
 }
 
 }  // namespace usoralis
