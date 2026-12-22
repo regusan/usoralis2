@@ -45,3 +45,22 @@ const auto result = Draw(context, pipeline, binding, vs, ps, colorView, &depthVi
 頂点・Indexの実体はMeshBindingを利用する間保持する。構成を変更したら再バインドする。UniformはDrawごとに差し替え可能。同じ作業領域は逐次Drawで共有でき、並列Drawには別々の領域が必要。作業領域不足は`DrawResult::InsufficientWorkspace`を返す。
 
 ビルド方法は[BUILD.md](BUILD.md)を参照。
+
+## ピクセル入力で画面空間の勾配を読む
+
+頂点シェーダーは普通の `Vec2 uv` を出力する。ピクセルシェーダーが同名の
+`Gradient<Vec2> uv` を宣言した場合だけ、値と画面で右・下へ1画素進む方向の偏微分を受け取れる。
+
+```cpp
+struct PixelIn { usoralis::Gradient<usoralis::Vec2> uv; };
+Color Shade(const PixelIn& in, const Material& material)
+{
+  const auto& [value, dx, dy] = in.uv;
+  return material.Sample(value, dx, dy); // サンプリングとMip選択はユーザーのPS側
+}
+```
+
+`Perspective`（既定）は画素中心での `(属性/w)/(1/w)` の微分。`NoPerspective`
+は画面上の一定の勾配、`Flat` は第1頂点の値と勾配 `T{}`（独自型ならゼロを表すこと）。
+隣接画素のシェーダーを呼ばないので三角形の境界でも勾配が定義される。
+複数属性で個別に指定でき、勾配を要求しない属性の計算や頂点キャッシュ容量は増えない。

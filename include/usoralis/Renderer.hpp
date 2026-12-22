@@ -53,6 +53,14 @@ enum class Interpolation : uint8_t
 };
 using enum Interpolation;
 
+/// @brief PS入力でのみ指定する、補間値と画面1ピクセル当たりの局所微分。
+/// @note VSは同名のTを出力する。dxは右、dyは下方向。Flatでは両微分がT{}。
+template <class T>
+struct Gradient
+{
+  T value, dx, dy;
+};
+
 /// @brief 属性のメタデータを保持する非所有SoAビュー。
 using Stream = detail::Stream;
 /// @brief 頂点属性とインデックスを参照する非所有メッシュ。

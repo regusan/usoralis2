@@ -280,64 +280,6 @@ void StorePixel(typename PixelOutput<R>::Pixel& dst, uint16_t* depth,
   }
 }
 
-// 比較用の従来カーネル（1三角形）と同じ補間・シェーダーを用いるフォールバック。
-/// @brief 整数走査の対象外となる三角形を従来方式で描画する。
-template <auto Main, bool Default = true, class In, class U>
-void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
-                          const std::array<float, 3>& invW,
-                          const std::array<float, 3>& ndcZ,
-                          const std::array<In, 3>& values, const U& uniform)
-{
-  const float Area = Edge(p[0], p[1], p[2]);
-  if (Area == 0)
-  {
-    return;
-  }
-  using Output = PixelOutput<typename Signature<decltype(Main)>::Out>;
-  using Pixel = typename Output::Pixel;
-  auto* const Pixels = static_cast<Pixel*>(job.target.data);
-  const auto& region = job.region;
-  const bool Write = Default || job.depthOperation.write;
-  for (int y = region.bounds.y0; y < region.bounds.y1; ++y)
-  {
-    const auto Row = static_cast<size_t>(y);
-    auto* const DstRow = Pixels + Row * job.target.stride;
-    auto* const DepthRow =
-        job.depth ? job.depth->pixels.data() + Row * job.depth->stride
-                  : nullptr;
-    for (int x = region.bounds.x0; x < region.bounds.x1; ++x)
-    {
-      const Vec2 Q{2 * (static_cast<float>(x - region.x) + 0.5f) /
-                           static_cast<float>(region.width) -
-                       1,
-                   1 - 2 * (static_cast<float>(y - region.y) + 0.5f) /
-                           static_cast<float>(region.height)};
-      Vec4 b{Edge(p[1], p[2], Q) / Area, Edge(p[2], p[0], Q) / Area,
-             Edge(p[0], p[1], Q) / Area, 0};
-      if (b.x < 0 || b.y < 0 || b.z < 0)
-      {
-        continue;
-      }
-      uint16_t depthValue = 0;
-      if (DepthRow &&
-          !TestDepth<!Output::MayDiscard, Default>(
-              DepthRow + x, b.x * ndcZ[0] + b.y * ndcZ[1] + b.z * ndcZ[2],
-              depthValue, job.depthOperation))
-      {
-        continue;
-      }
-      Vec4 corrected = b;
-      if constexpr (HasPerspective<In>())
-      {
-        const float W = b.x * invW[0] + b.y * invW[1] + b.z * invW[2];
-        corrected = {b.x * invW[0] / W, b.y * invW[1] / W, b.z * invW[2] / W,
-                     0};
-      }
-      StorePixel(DstRow[x], Write && DepthRow ? DepthRow + x : nullptr,
-                 depthValue, Main(Interpolate(values, b, corrected), uniform));
-    }
-  }
-}
 // 属性の平面を頂点2を原点として保持する。
 // Perspective属性は a/w、NoPerspective属性は a を線形量として扱う。
 // Flat属性は基準頂点の値のみ保持し、勾配・増分更新を生成しない。
@@ -451,26 +393,144 @@ void AdvanceAttributes(T& value, const T& dx)
       });
 }
 
-/// @brief 透視補正対象の属性に共通の逆数を適用する。
-template <class T>
-T ResolvePerspective(const T& value, float reciprocal)
+/// @brief 勾配を要求したフィールドのみ、PSを呼ぶ直前に微分を付ける。
+template <class In, class Raw>
+In ResolveInputs(const Raw& raw, const AttributePlanes<Raw>& planes,
+                 float reciprocal, float qDx, float qDy)
 {
-  T result{};
-  Fields<T>(
-      [&]<auto M, Interpolation Mode>(std::string_view)
+  In result{};
+  PairedFields<In, Raw>(
+      [&]<auto M, auto R, Interpolation Mode>()
       {
-        if constexpr (Mode == Perspective)
+        const auto& a = raw.*R;
+        if constexpr (VaryingType<MemberType<In, M>>::HasGradient)
         {
-          result.*M = (value.*M) * reciprocal;
+          auto& g = result.*M;
+          if constexpr (Mode == Perspective)
+          {
+            // a = varying/w, q = 1/w。商の微分に、値と同じ1/qを使う。
+            g.value = a * reciprocal;
+            g.dx = (planes.dx.*R + g.value * (-qDx)) * reciprocal;
+            g.dy = (planes.dy.*R + g.value * (-qDy)) * reciprocal;
+          }
+          else if constexpr (Mode == NoPerspective)
+          {
+            g = {a, planes.dx.*R, planes.dy.*R};
+          }
+          else
+          {
+            g = {a, {}, {}};
+          }
+        }
+        else if constexpr (Mode == Perspective)
+        {
+          result.*M = a * reciprocal;
         }
         else
         {
-          result.*M = value.*M;
+          result.*M = a;
         }
       });
   return result;
 }
 
+// 比較用の従来カーネル（1三角形）と同じ補間・シェーダーを用いるフォールバック。
+/// @brief 整数走査の対象外となる三角形を従来方式で描画する。
+template <auto Main, bool Default = true, class In, class U>
+void RasterLegacyTriangle(const RasterJob& job, const std::array<Vec2, 3>& p,
+                          const std::array<float, 3>& invW,
+                          const std::array<float, 3>& ndcZ,
+                          const std::array<In, 3>& values, const U& uniform)
+{
+  const float Area = Edge(p[0], p[1], p[2]);
+  if (Area == 0)
+  {
+    return;
+  }
+  using Output = PixelOutput<typename Signature<decltype(Main)>::Out>;
+  using Pixel = typename Output::Pixel;
+  auto* const Pixels = static_cast<Pixel*>(job.target.data);
+  const auto& region = job.region;
+  const bool Write = Default || job.depthOperation.write;
+  using PixelIn = typename Signature<decltype(Main)>::In;
+  auto resolve = [&]
+  {
+    if constexpr (std::is_same_v<PixelIn, In>)
+    {
+      // 勾配不要のシェーダーは従来どおり、重心座標だけで補間する。
+      return [&](Vec4 b)
+      {
+        Vec4 corrected = b;
+        if constexpr (HasPerspective<In>())
+        {
+          const float W = b.x * invW[0] + b.y * invW[1] + b.z * invW[2];
+          corrected = {b.x * invW[0] / W, b.y * invW[1] / W, b.z * invW[2] / W,
+                       0};
+        }
+        return Interpolate(values, b, corrected);
+      };
+    }
+    else
+    {
+      // 浮動小数点経路の重心座標はNDC基準。偏微分だけ画面の右・下1px単位へ変換する。
+      const auto ScreenWeight = [&](Vec2 a, Vec2 b)
+      {
+        auto w = MakeWeightPlane(a, b, 1.0f / Area);
+        w.dx *= 2.0f / static_cast<float>(region.width);
+        w.dy *= -2.0f / static_cast<float>(region.height);
+        return w;
+      };
+      const auto B0 = ScreenWeight(p[1], p[2]), B1 = ScreenWeight(p[2], p[0]);
+      const auto Planes = MakeAttributePlanes(values, invW, B0, B1);
+      const float QDx =
+          (invW[0] - invW[2]) * B0.dx + (invW[1] - invW[2]) * B1.dx;
+      const float QDy =
+          (invW[0] - invW[2]) * B0.dy + (invW[1] - invW[2]) * B1.dy;
+      return [&, Planes, QDx, QDy](Vec4 b)
+      {
+        const Vec4 Numerator{b.x * invW[0], b.y * invW[1], b.z * invW[2], 0};
+        const float Reciprocal =
+            HasPerspective<In>()
+                ? 1.0f / (Numerator.x + Numerator.y + Numerator.z)
+                : 1.0f;
+        return ResolveInputs<PixelIn>(Interpolate(values, b, Numerator), Planes,
+                                      Reciprocal, QDx, QDy);
+      };
+    }
+  }();
+  for (int y = region.bounds.y0; y < region.bounds.y1; ++y)
+  {
+    const auto Row = static_cast<size_t>(y);
+    auto* const DstRow = Pixels + Row * job.target.stride;
+    auto* const DepthRow =
+        job.depth ? job.depth->pixels.data() + Row * job.depth->stride
+                  : nullptr;
+    for (int x = region.bounds.x0; x < region.bounds.x1; ++x)
+    {
+      const Vec2 Q{2 * (static_cast<float>(x - region.x) + 0.5f) /
+                           static_cast<float>(region.width) -
+                       1,
+                   1 - 2 * (static_cast<float>(y - region.y) + 0.5f) /
+                           static_cast<float>(region.height)};
+      Vec4 b{Edge(p[1], p[2], Q) / Area, Edge(p[2], p[0], Q) / Area,
+             Edge(p[0], p[1], Q) / Area, 0};
+      if (b.x < 0 || b.y < 0 || b.z < 0)
+      {
+        continue;
+      }
+      uint16_t depthValue = 0;
+      if (DepthRow &&
+          !TestDepth<!Output::MayDiscard, Default>(
+              DepthRow + x, b.x * ndcZ[0] + b.y * ndcZ[1] + b.z * ndcZ[2],
+              depthValue, job.depthOperation))
+      {
+        continue;
+      }
+      StorePixel(DstRow[x], Write && DepthRow ? DepthRow + x : nullptr,
+                 depthValue, Main(resolve(b), uniform));
+    }
+  }
+}
 /// @brief クリップ座標と元の三角形に対する重み。
 struct DepthClipVertex
 {
@@ -619,7 +679,8 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
         shade(
             [&]
             {
-              return ResolvePerspective(value, 1.0f / denominator);
+              return ResolveInputs<typename Signature<decltype(Main)>::In>(
+                  value, Planes, 1.0f / denominator, invWDx, invWDy);
             });
         ++dst;
         AdvanceAttributes(value, Dx);
@@ -631,9 +692,17 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
       for (int x = left; x < right; ++x)
       {
         shade(
-            [&]() -> const In&
+            [&]() -> decltype(auto)
             {
-              return value;
+              using PixelIn = typename Signature<decltype(Main)>::In;
+              if constexpr (std::is_same_v<PixelIn, In>)
+              {
+                return (value);
+              }
+              else
+              {
+                return ResolveInputs<PixelIn>(value, Planes, 1.0f, 0.0f, 0.0f);
+              }
             });
         ++dst;
         AdvanceAttributes(value, Dx);
@@ -698,7 +767,7 @@ template <auto Main, bool Default>
 void RasterDepthKernel(const RasterJob& job)
 {
   using S = Signature<decltype(Main)>;
-  using In = typename S::In;
+  using In = typename PixelVaryings<typename S::In>::Type;
   const auto& uniform = *static_cast<const typename S::Uniform*>(job.uniform);
   for (size_t t = 0; t < job.indices.size(); t += 3)
   {
