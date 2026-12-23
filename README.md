@@ -94,3 +94,64 @@ const auto stage = usoralis::MakeTriangleRasterizer<Raster>()(ink);
 `ForEachSpan` は任意。使わなければ走査線は生成されない。自前のタイル走査でも、必要なら `auto sample = tri.MakeInterpolator();` を一度作り、`sample(x,y)` で画素中心の `In`（要求した `Gradient<T>` を含む）を得られる。いずれの補助も使用しなければ、その処理は発生しない。
 
 動く利用例：[単色PSと独自走査の最小例](example/validation/Vertex.cpp)、[Hostの切り替え](example/bmp/main.cpp)、[RGB888/RGB565で共用するUV走査](example/common/Scene.hpp)。[ビルド・実行手順](BUILD.md)も参照。
+
+## 2×2 VQテクスチャ
+
+任意のシェーダーから `<usoralis/TextureVq.hpp>` を個別に使用できる。レンダラーや表示先に形式を追加する必要はない。
+各2×2ブロックに8ビットのパターンIDを持ち、行優先で並べる。必要なID数は
+`ceil(width/2) × ceil(height/2)`。端が奇数のときは範囲外のテクセルを参照しない。
+
+辞書は各パターンの直接色を左上、右上、左下、右下の順に保持する。1〜256パターンで
+ID 255も使用可能。RGB565の256パターンなら辞書は2,048 B。
+画像や辞書の展開、コピー、ヒープ確保はせず、ID面と辞書をそのまま参照する。
+
+```cpp
+using namespace usoralis;
+const auto texture = VqTextureView<Rgb565>::Create(
+    width, height, ids, dictionary);
+if (texture)
+{
+  auto texel = texture->Fetch(x, y);  // x < width、y < height
+}
+```
+
+`ids` と辞書はビューの使用中、内容を変更せず保持する。入力は型付き配列
+（RGB565は `<usoralis/PixelFormats.hpp>`）で、ファイルヘッダーやバイトオーダーは規定しない。
+UV変換・wrap/clamp・フィルタとオフラインの辞書生成は呼出側の責務。
+
+### ミップマップとLOD選択
+
+`VqMipTextureView<Texel>` は、レベル0の寸法、レベルごとのブロックID面、全レベル共通の
+直接色辞書を参照する。各軸の次の寸法は `max(1, 寸法 / 2)`（整数の切り捨て）。
+途中で終えてもよい。ID面のサイズは `ceil(width/2) × ceil(height/2)` バイトちょうどで、
+行パディングはない。各段は同じ配列の部分ビューでも別の配列でもよい。
+
+```cpp
+const VqMipTextureView<Rgb565>::BlockIds levels[] = {
+    baseIds, // 3 × 5 テクセル: 2 × 3 ID
+    halfIds, // 1 × 2 テクセル: 1 ID
+    lastIds, // 1 × 1 テクセル: 1 ID
+};
+if (const auto mip = VqMipTextureView<Rgb565>::Create(3, 5, levels, dictionary))
+{
+  // PixelIn の Gradient<Vec2> uv を受けるPSなら、
+  // dx = in.uv.dx、dy = in.uv.dy を使う。
+  const auto lod = mip->SelectLevel({dx.x, dx.y}, {dy.x, dy.y});
+  if (const auto level = mip->Level(lod)) // 手動でレベル番号を渡してもよい。
+  {
+    // 範囲内のUVを level->width と height で整数座標に変換して参照。
+    auto texel = level->texture.Fetch(0, 0);
+  }
+}
+```
+
+`SelectLevel` は画面で右と下に1画素進んだときの正規化UV差を受け取る。
+`rho = max(W·|du/dx|, H·|dv/dx|, W·|du/dy|, H·|dv/dy|)` として、
+`round(log2(rho))` を用意したレベル範囲に収める。中間では粗い方を選ぶ。
+UV成分の最大値を使う近似なので、斜め方向ではユークリッド長より細かい段を選ぶことがある。
+Mip番号を求めるための平方根や対数の呼び出しは不要。NaNを含む入力はレベル0、
+無限大を含みNaNがない入力は最後のレベル。1段しかなければ常に0。
+
+勾配の算出、ミップ画像や辞書の生成、異方性・段間のフィルタは行わない。三角形や走査行で
+1回だけ選ぶか、画素ごとに選ぶかは呼出側が決める。`Level()` はIDの再検査をせず、
+範囲外なら何も返さない。レベル表・各ID面・辞書は使用中に変更せず保持する。
