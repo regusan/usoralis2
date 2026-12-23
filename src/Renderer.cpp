@@ -327,7 +327,8 @@ DrawResult detail::DrawAccess::Execute(
       Clip,         std::span(varying).first(pipeline.pixel_.input.size()),
       LocalIndices, ps.uniform,
       target,       Region,
-      depth,        DepthOp};
+      depth,        DepthOp,
+      depthState};
   for (size_t t = 0; t < binding.indices_.size(); t += TriangleSize)
   {
     for (size_t v = 0; v < TriangleSize; ++v)

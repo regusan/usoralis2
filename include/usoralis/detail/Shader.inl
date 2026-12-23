@@ -1,6 +1,8 @@
 #pragma once
 
 // テンプレート実装専用。公開ヘッダの末尾から取り込む。
+#include <algorithm>
+#include <cmath>
 #include <concepts>
 #include <cstring>
 #if !defined(USORALIS_STATIC_ANALYSIS)
@@ -219,8 +221,19 @@ struct Signature;
 template <class R, class I, class U>
 struct Signature<R (*)(const I&, const U&)>
 {
+  static constexpr bool IsTriangle = false;
   using Out = R;
   using In = I;
+  using Uniform = U;
+};
+
+/// @brief 三角形コールバックから必要な属性・画素・Uniformを取得する。
+template <class I, class P, class U>
+struct Signature<void (*)(const ScreenTriangle<I>&, const RasterContext<P, U>&)>
+{
+  static constexpr bool IsTriangle = true;
+  using In = I;
+  using Pixel = P;
   using Uniform = U;
 };
 
@@ -361,4 +374,19 @@ constexpr auto MakePixelShader()
        &detail::RasterKernel<Main>}};
 }
 
+template <auto Main>
+constexpr auto MakeTriangleRasterizer()
+{
+  using S = detail::Signature<decltype(Main)>;
+  static_assert(S::IsTriangle,
+                "Expected void(const ScreenTriangle<In>&, const "
+                "RasterContext<Pixel, U>&)");
+  return detail::Shader<detail::PixelDesc, typename S::Uniform,
+                        typename S::Pixel>{
+      {detail::Attributes<typename detail::PixelVaryings<typename S::In>::Type>,
+       &detail::RasterDepthKernel<Main, true>}};
+}
+
 }  // namespace usoralis
+
+#include "TriangleRasterizer.inl"
