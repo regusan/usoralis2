@@ -1,3 +1,4 @@
+#include <usoralis/Renderer.hpp>
 #include <usoralis/TextureVq.hpp>
 
 #include <array>
@@ -157,22 +158,26 @@ constexpr bool CheckSelection()
     VqUvStep dx, dy;
     std::size_t want;
   };
-  // 軸の長さの最大を用い、両軸の長さの二乗を足し合わせない。
+  // 斜めの(1,1)は長さ√2でなく最大成分1として扱う。
   constexpr Case Cases[] = {
       {{}, {}, 0},
       {{-Tiny, Tiny}, {}, 0},
       {{.125f, 0}, {0, .25f}, 0},
       {{.124f, .25f}, {}, 0},
-      {{.125f, .25f}, {}, 1},
-      {{.126f, .25f}, {}, 1},
+      {{.125f, .25f}, {}, 0},
+      {{.126f, .25f}, {}, 0},
       {{.25f, 0}, {0, .5f}, 1},
       {{}, {0, -.5f}, 1},
       {{.249f, .50f}, {}, 1},
-      {{.25f, .50f}, {}, 2},
-      {{.251f, .50f}, {}, 2},
+      {{.25f, .50f}, {}, 1},
+      {{.251f, .50f}, {}, 1},
       {{}, {-.49f, -1}, 2},
-      {{}, {-.5f, -1}, 3},
-      {{}, {-.51f, -1}, 3},
+      {{}, {-.5f, -1}, 2},
+      {{}, {-.51f, -1}, 2},
+      {{.1767f, 0}, {}, 0},
+      {{.1768f, 0}, {}, 1},
+      {{}, {0, -.72f}, 2},
+      {{}, {0, -1.5f}, 3},
       {{Max, -Max}, {}, 3},
       {{Inf, 0}, {}, 3},
       {{}, {-Inf, 0}, 3},
@@ -194,6 +199,76 @@ constexpr bool CheckSelection()
          Partial->SelectLevel({0, Nan}, {Max, Max}) == 0;
 }
 
+struct Vertex
+{
+  usoralis::Vec4 clipPosition;
+  usoralis::Vec2 uv;
+};
+
+struct Input
+{
+  usoralis::Gradient<usoralis::Vec2> uv;
+};
+
+struct Empty
+{
+};
+
+Vertex Transform(const Vertex& v, const Empty&)
+{
+  return v;
+}
+
+std::uint16_t Shade(const Input& in, const View& texture)
+{
+  const auto& Dx = in.uv.dx;
+  const auto& Dy = in.uv.dy;
+  const auto Level =
+      texture.Level(texture.SelectLevel({Dx.x, Dx.y}, {Dy.x, Dy.y}));
+  const auto X = static_cast<std::size_t>(in.uv.value.x *
+                                          static_cast<float>(Level->width));
+  const auto Y = static_cast<std::size_t>(in.uv.value.y *
+                                          static_cast<float>(Level->height));
+  return Level->texture.Fetch(X, Y);
+}
+
+/// @brief
+/// VSの素のUVからPSが勾配を受け、斜め方向でも最大成分で選んだ段を実際に描く。
+bool CheckPixelShader()
+{
+  using namespace usoralis;
+  constexpr int Side = 4;
+  constexpr std::array<std::uint8_t, 16> Base{};
+  constexpr std::array<std::uint8_t, 4> Half{1, 1, 1, 1};
+  constexpr std::array<std::uint8_t, 1> Quarter{2};
+  const std::array<BlockIds, 3> Levels{Base, Half, Quarter};
+  const auto Texture = View::Create(8, 8, Levels, Dictionary);
+  if (!Texture)
+  {
+    return false;
+  }
+  constexpr Vec4 Clip[] = {{-1, 1, 0, 1}, {1, 1, 0, 1}, {-1, -1, 0, 1}};
+  // 下に1画素進むとUとVがともに2テクセル増える。最大成分ならLOD1。
+  constexpr Vec2 Uvs[] = {{0, 0}, {0, 0}, {1, 1}};
+  const Stream Streams[] = {SoA("clipPosition", Clip), SoA("uv", Uvs)};
+  constexpr std::uint16_t Indices[] = {0, 1, 2};
+  const Mesh Mesh{Streams, Indices, std::size(Clip)};
+  const Empty Uniform{};
+  const auto Vs = MakeVertexShader<Transform>()(Uniform);
+  const auto Ps = MakePixelShader<Shade>()(*Texture);
+  Pipeline pipeline;
+  MeshBinding binding;
+  RenderStorage<4096, alignof(std::max_align_t)> scratch;
+  auto ctx = scratch.Context();
+  std::array<std::uint16_t, Side * Side> color{};
+  return PreparePipeline(pipeline, Vs, Ps) == DrawResult::Success &&
+         BindMesh(binding, pipeline, Mesh) == DrawResult::Success &&
+         Draw(ctx, pipeline, binding, Vs, Ps,
+              BufferView{color, Side, Side, Side}) == DrawResult::Success &&
+         color[0] == Dictionary[1][0] && color[Side] == Dictionary[1][3] &&
+         color.back() == 0;
+}
+
 static_assert(CheckLevels());
 static_assert(CheckThinLevels());
 static_assert(CheckInvalidLevels());
@@ -203,7 +278,7 @@ static_assert(CheckSelection());
 int main()
 {
   return CheckLevels() && CheckThinLevels() && CheckInvalidLevels() &&
-                 CheckSelection()
+                 CheckSelection() && CheckPixelShader()
              ? 0
              : 1;
 }

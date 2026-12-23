@@ -147,7 +147,8 @@ class VqMipTextureView
   }
 
   /// @brief 右と下へのUV差から等方的な最近接ミップ番号を求める。
-  /// @note 元画像のテクセル単位で長い方の差を使い、同距離なら粗い方を選ぶ。
+  /// @note
+  /// 元画像のテクセル単位で絶対値最大の成分を使い、同距離なら粗い方を選ぶ。
   /// @note NaNがあれば0、NaNがなく無限大があれば最後のレベルを返す。
   [[nodiscard]] constexpr std::size_t SelectLevel(VqUvStep dx,
                                                   VqUvStep dy) const
@@ -158,8 +159,8 @@ class VqMipTextureView
       return 0;
     }
     const auto Last = levels_.size() - 1;
-    return ClosestLevel(std::max(SquaredTexelStep(dx), SquaredTexelStep(dy)),
-                        Last);
+    const float Step = MaxTexelStep(dx, dy);
+    return ClosestLevel(Step * Step, Last);
   }
 
  private:
@@ -189,7 +190,7 @@ class VqMipTextureView
   }
 
   /// @brief 極端な入力でも平方をあふれさせない。
-  constexpr float SquaredTexelStep(VqUvStep step) const
+  constexpr float MaxTexelStep(VqUvStep dx, VqUvStep dy) const
   {
     // 64ビット以下の寸法では、この距離ですでに最後の段に達する。
     static_assert(std::numeric_limits<std::size_t>::digits <= 64);
@@ -198,11 +199,11 @@ class VqMipTextureView
     {
       return n < 0.0f ? -n : n;
     };
-    const float U =
-        std::min(Magnitude(step.u), Cap) * static_cast<float>(baseWidth_);
-    const float V =
-        std::min(Magnitude(step.v), Cap) * static_cast<float>(baseHeight_);
-    return U >= Cap || V >= Cap ? Cap * Cap : U * U + V * V;
+    const float U = std::min(std::max(Magnitude(dx.u), Magnitude(dy.u)), Cap) *
+                    static_cast<float>(baseWidth_);
+    const float V = std::min(std::max(Magnitude(dx.v), Magnitude(dy.v)), Cap) *
+                    static_cast<float>(baseHeight_);
+    return std::min(std::max(U, V), Cap);
   }
 
   /// @brief rho² = 2, 8, 32, ... が、LODを一つ粗くする境界。

@@ -53,6 +53,14 @@ enum class Interpolation : uint8_t
 };
 using enum Interpolation;
 
+/// @brief PS入力でのみ指定する、補間値と画面1ピクセル当たりの局所微分。
+/// @note VSは同名のTを出力する。dxは右、dyは下方向。Flatでは両微分がT{}。
+template <class T>
+struct Gradient
+{
+  T value, dx, dy;
+};
+
 /// @brief 属性のメタデータを保持する非所有SoAビュー。
 using Stream = detail::Stream;
 /// @brief 頂点属性とインデックスを参照する非所有メッシュ。
@@ -89,24 +97,45 @@ struct Viewport
   int x, y, width, height;
 };
 
-/// @brief D16に量子化した入力値とバッファ値の比較。
-enum class DepthCompare : uint8_t
+/// @brief ビューポートと書き込み先の共通範囲。[x0,x1) × [y0,y1)。
+using RasterBounds = detail::RasterBounds;
+
+namespace detail
 {
-  Never,
-  Less,
-  LessEqual,
-  Equal,
-  NotEqual,
-  GreaterEqual,
-  Greater,
-  Always
+template <class In>
+struct PixelVaryings;
+}
+
+/// @brief 深度クリップ・投影後の三角形。各参照はコールバック中のみ有効。
+template <class In>
+struct ScreenTriangle
+{
+  using Values = typename detail::PixelVaryings<In>::Type;
+  const std::array<Vec2, 3>& screen;
+  const std::array<float, 3>& invW;
+  const std::array<float, 3>& ndcZ;
+  const std::array<Values, 3>& values;  ///< 勾配ではなく各頂点の属性値。
+
+  /// @brief 任意の補助機能。被覆した各行を (y, left, rightExclusive)
+  /// で通知する。
+  template <class Span>
+  void ForEachSpan(RasterBounds bounds, Span&& span) const;
+
+  /// @brief
+  /// 画素中心の入力・勾配を返す関数を作る。必要なら三角形ごとに一度呼ぶ。
+  auto MakeInterpolator() const;
 };
 
-/// @brief 深度比較と、通過時に深度を書き込むかを指定する。
-struct DepthState
+/// @brief
+/// 独自ラスタライザー用の借用ビュー。範囲・深度状態の適用と格納は利用側が担う。
+template <class Pixel, class U>
+struct RasterContext
 {
-  DepthCompare compare = DepthCompare::Less;
-  bool write = true;
+  BufferView<Pixel> target;
+  const DepthBufferView* depth;
+  RasterBounds bounds;
+  DepthState depthState;
+  const U& uniform;
 };
 
 namespace detail
@@ -123,7 +152,7 @@ RenderTarget EraseTarget(BufferView<Pixel> target)
 /// @brief Uniformを束縛した頂点シェーダー。
 /// @note Uniformの実体はDraw完了まで保持する。
 using BoundVertexShader = detail::BoundShader<detail::VertexDesc>;
-/// @brief Uniformを束縛したピクセルシェーダー。
+/// @brief Uniformを束縛したラスタ段（標準PSまたは独自の三角形処理）。
 /// @note Uniformの実体はDraw完了まで保持する。
 template <class Pixel>
 using BoundPixelShader = detail::BoundShader<detail::PixelDesc, Pixel>;
@@ -148,6 +177,11 @@ constexpr auto MakeVertexShader();
 /// @note std::optional<Pixel>の空値は色と深度を書かずに破棄する。
 template <auto Main>
 constexpr auto MakePixelShader();
+
+/// @brief 画素シェーダーに代えて、三角形ごとの独自処理を登録する。
+/// @note void(const ScreenTriangle<In>&, const RasterContext<Pixel, U>&)。
+template <auto Main>
+constexpr auto MakeTriangleRasterizer();
 
 /// @brief 描画の結果。実行時に例外を生成しない。
 enum class DrawResult : uint8_t
@@ -205,7 +239,7 @@ struct DrawAccess
 };
 }  // namespace detail
 
-/// @brief 頂点・ピクセルシェーダー間のリンク結果。MeshやUniformは保持しない。
+/// @brief 頂点・ラスタ段のリンク結果。MeshやUniformは保持しない。
 class Pipeline
 {
  public:

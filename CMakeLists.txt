@@ -90,6 +90,8 @@ if(USORALIS_STATIC_ANALYSIS)
             ${CMAKE_CURRENT_SOURCE_DIR}/example/bmp/main.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/example/bmp/Bunny.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/AttributeCheck.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/TriangleRasterizerCheck.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/GradientCheck.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/DiscardCheck.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/RasterBench.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/BufferCheck.cpp
@@ -114,7 +116,7 @@ endif()
 if(USORALIS_STATIC_ANALYSIS)
     set_target_properties(usoralis usoralis-bmp usoralis-bunny PROPERTIES EXCLUDE_FROM_ALL TRUE)
     if(BUILD_TESTING)
-        set_target_properties(usoralis-raster-bench usoralis-attribute-check usoralis-buffer-check usoralis-discard-check usoralis-texture-vq-check usoralis-texture-vq-mip-check
+        set_target_properties(usoralis-raster-bench usoralis-attribute-check usoralis-gradient-check usoralis-buffer-check usoralis-discard-check usoralis-triangle-rasterizer-check usoralis-texture-vq-check usoralis-texture-vq-mip-check
             PROPERTIES EXCLUDE_FROM_ALL TRUE)
     endif()
 endif()
