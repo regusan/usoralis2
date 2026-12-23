@@ -47,6 +47,20 @@ Color Solid(const Empty&, const Tone& tone)
   return tone.color;
 }
 
+/// @brief PSも補間器も使わず、被覆する半開区間だけを塗る（深度なし）。
+void SolidRaster(const ScreenTriangle<Empty>& tri,
+                 const RasterContext<Color, Tone>& ctx)
+{
+  tri.ForEachSpan(
+      ctx.bounds,
+      [&](int y, int left, int right)
+      {
+        auto row = ctx.target.pixels.subspan(static_cast<size_t>(y) *
+                                             ctx.target.stride);
+        std::ranges::fill(row.subspan(left, right - left), ctx.uniform.color);
+      });
+}
+
 /// @brief 画像と描画の作業領域をアプリで持つ。
 struct Canvas
 {
@@ -94,12 +108,19 @@ bool Triangle(Canvas& canvas)
       {-.78f, -.72f, 0, 1}, {.78f, -.72f, 0, 1}, {0, .8f, 0, 1}};
   const uint16_t Indices[] = {0, 1, 2};
   const Stream Streams[] = {SoA("position", Positions)};
-  const Mesh Geometry{Streams, Indices, 3};
+  const Mesh Geometry{Streams, Indices, std::size(Positions)};
   const Empty Uniform{};
   const Tone Orange{{253, 155, 69}};
-  return Render(canvas, Geometry, MakeVertexShader<Position>()(Uniform),
-                MakePixelShader<Solid>()(Orange)) &&
-         canvas.Save("triangle.bmp");
+  const auto Vs = MakeVertexShader<Position>()(Uniform);
+  if (!Render(canvas, Geometry, Vs, MakePixelShader<Solid>()(Orange)) ||
+      !canvas.Save("triangle.bmp"))
+  {
+    return false;
+  }
+  canvas.Clear();
+  return Render(canvas, Geometry, Vs,
+                MakeTriangleRasterizer<SolidRaster>()(Orange)) &&
+         canvas.Save("triangle_raster.bmp");
 }
 
 struct TexturedVertex

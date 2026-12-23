@@ -107,6 +107,7 @@ constexpr auto PerspectivePs =
     MakePixelShader<Pack565<PerspectiveColor>::Shade>();
 constexpr auto FourPs = MakePixelShader<Pack565<FourColor>::Shade>();
 constexpr auto EightPs = MakePixelShader<Pack565<EightColor>::Shade>();
+constexpr int UvShader = 4;
 constexpr unsigned UniqueTriangles = 256;
 RenderStorage<8192, 16> renderStorage;
 RenderContext renderContext = renderStorage.Context();
@@ -120,9 +121,25 @@ Vec2 ToNdc(float x, float y)
   return {2 * x / pico::Display::Width - 1, 1 - 2 * y / pico::Display::Height};
 }
 
+/// @brief 着色せず被覆数だけを数える。測定ループの外で一度だけ使う。
+struct CoverageCount
+{
+  uint64_t& pixels;
+};
+
+void CountCoverage(const ScreenTriangle<Empty>& tri,
+                   const RasterContext<Rgb565, CoverageCount>& ctx)
+{
+  tri.ForEachSpan(ctx.bounds,
+                  [&](int, int left, int right)
+                  {
+                    ctx.uniform.pixels += static_cast<uint64_t>(right - left);
+                  });
+}
+
 void TriangleCase(pico::Display& display, DisplayTarget target,
                   const char* name, int parameter, unsigned count, float width,
-                  float height, int shape, int shader)
+                  float height, int shape, int shader, bool customUv = false)
 {
   if (!fullMode)
   {
@@ -182,18 +199,6 @@ void TriangleCase(pico::Display& display, DisplayTarget target,
     uvs[i * 3] = {0, 0};
     uvs[i * 3 + 1] = {1, 0};
     uvs[i * 3 + 2] = {0, 1};
-    detail::CoverageSetup setup{};
-    uint64_t pixels = 0;
-    if (detail::SetupCoverage(screen, {0, target.width, 0, target.height},
-                              setup))
-    {
-      detail::WalkScanline2(setup,
-                            [&](int, int left, int right)
-                            {
-                              pixels += right - left;
-                            });
-    }
-    covered += pixels * (count / Unique + (i < count % Unique));
   }
   for (unsigned i = 0; i < count * 3; ++i)
   {
@@ -206,10 +211,21 @@ void TriangleCase(pico::Display& display, DisplayTarget target,
   const BoundPixelShader<Rgb565> Shaders[] = {
       UnlitPs(Pu), FlatPs(Pu), LinearPs(Pu), PerspectivePs(Pu),
       Uv565Ps(Pu), FourPs(Pu), EightPs(Pu)};
-  const auto Vs = shader == 4 ? Vertex(Vu) : TriVs(Vu);
+  const auto Vs = shader == UvShader ? Vertex(Vu) : TriVs(Vu);
+  const auto Stage = customUv ? MakeTriangleRasterizer<RasterUv<Rgb565>>()(Pu)
+                              : Shaders[shader];
+  const CoverageCount Counter{covered};
+  const auto CountStage = MakeTriangleRasterizer<CountCoverage>()(Counter);
   Pipeline pipeline;
   MeshBinding binding;
-  if (PreparePipeline(pipeline, Vs, Shaders[shader]) != DrawResult::Success ||
+  if (PreparePipeline(pipeline, Vs, CountStage) != DrawResult::Success ||
+      BindMesh(binding, pipeline, mesh) != DrawResult::Success ||
+      Draw(renderContext, pipeline, binding, Vs, CountStage, target) !=
+          DrawResult::Success)
+  {
+    panic("coverage count failed");
+  }
+  if (PreparePipeline(pipeline, Vs, Stage) != DrawResult::Success ||
       BindMesh(binding, pipeline, mesh) != DrawResult::Success)
   {
     ++skippedCases;
@@ -218,7 +234,7 @@ void TriangleCase(pico::Display& display, DisplayTarget target,
   auto render = [&](DisplayTarget buffer)
   {
     std::ranges::fill(buffer.pixels, Rgb565{10, 15, 24});
-    if (Draw(renderContext, pipeline, binding, Vs, Shaders[shader], buffer) !=
+    if (Draw(renderContext, pipeline, binding, Vs, Stage, buffer) !=
         DrawResult::Success)
     {
       panic("triangle draw failed");
@@ -490,6 +506,10 @@ void RunGraphics(pico::Display& display, DisplayTarget target)
     TriangleCase(display, target, "interpolation", shader, 16, 40, 40, 0,
                  shader);
   }
+  // 同じVS・UV・形状・色で、通常PSと独自走査を比較する。
+  TriangleCase(display, target, "rasterizer_uv", 0, 16, 40, 40, 0, UvShader);
+  TriangleCase(display, target, "rasterizer_uv", 1, 16, 40, 40, 0, UvShader,
+               true);
   BunnyCase(display, target, "bunny_fixed", 0, false, 2, bunny::Positions,
             bunny::Normals, bunny::Indices);
   BunnyCase(display, target, "bunny_fixed", 1, false, 2, bunny::lod1::Positions,

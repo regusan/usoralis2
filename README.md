@@ -92,3 +92,5 @@ const auto stage = usoralis::MakeTriangleRasterizer<Raster>()(ink);
 各呼び出しは近遠面クリップ後の三角形1枚分。三角形がクリップされると、元の三角形1枚から0回または複数回呼ばれる。頂点順を維持し、背面除去は行わない。`screen[i]` はターゲット全体基準の画素座標、`invW[i]` は1/w、`ndcZ[i]` はz/w、`values[i]` はリンクした属性の値。XYは頂点自体をクリップせず、`ctx.bounds` がビューポートとターゲットの交差（半開区間）を示す。独自処理はこの範囲を守り、必要ならD16のテスト・更新を行う。深度が無効（未指定、またはAlways＋書込なし）なら `ctx.depth == nullptr`。D16のstrideは色と独立。`tri` と `ctx` はコールバック内のみ有効。
 
 `ForEachSpan` は任意。使わなければ走査線は生成されない。自前のタイル走査でも、必要なら `auto sample = tri.MakeInterpolator();` を一度作り、`sample(x,y)` で画素中心の `In`（要求した `Gradient<T>` を含む）を得られる。いずれの補助も使用しなければ、その処理は発生しない。
+
+動く利用例：[単色PSと独自走査の最小例](example/validation/Vertex.cpp)、[Hostの切り替え](example/bmp/main.cpp)、[RGB888/RGB565で共用するUV走査](example/common/Scene.hpp)。[ビルド・実行手順](BUILD.md)も参照。

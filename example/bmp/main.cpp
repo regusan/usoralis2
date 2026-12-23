@@ -22,7 +22,8 @@ int main()
   const Stream StreamsA[] = {SoA("position", PositionsA), SoA("unused", Unused),
                              SoA("uv", UvA)};
   const Stream StreamsB[] = {SoA("uv", UvB), SoA("position", PositionsB)};
-  const Mesh MeshA{StreamsA, IndicesA, 3}, MeshB{StreamsB, IndicesB, 4};
+  const Mesh MeshA{StreamsA, IndicesA, std::size(PositionsA)};
+  const Mesh MeshB{StreamsB, IndicesB, std::size(PositionsB)};
   const VertexUniform VsUniform{0, 2};
   const PixelUniform PsUniform{1};
 
@@ -30,27 +31,43 @@ int main()
   auto context = storage.Context();
 
   constexpr int Width = 320, Height = 240;
-  // 実行時に同じ型のMesh/BoundShaderを切り替える
-  const char* paths[] = {"mesh_a_uv.bmp", "mesh_a_lit.bmp", "mesh_b_lit.bmp"};
-  for (int i = 0; i < 3; ++i)
+  const auto Vs = Vertex(VsUniform);
+  const auto UvStage = PixelUv(PsUniform);
+  const auto LitStage = PixelLit(PsUniform);
+  const auto CustomStage = MakeTriangleRasterizer<RasterUv<Color>>()(PsUniform);
+  Pipeline uvPipe, litPipe, customPipe;
+  if (PreparePipeline(uvPipe, Vs, UvStage) != DrawResult::Success ||
+      PreparePipeline(litPipe, Vs, LitStage) != DrawResult::Success ||
+      PreparePipeline(customPipe, Vs, CustomStage) != DrawResult::Success)
   {
-    const Mesh& mesh = i == 2 ? MeshB : MeshA;
-    auto pixel = i == 0 ? PixelUv(PsUniform) : PixelLit(PsUniform);
+    std::cerr << "PreparePipeline failed\n";
+    return 1;
+  }
+  struct Pass
+  {
+    const char* path;
+    const Mesh& mesh;
+    const Pipeline& pipeline;
+    BoundPixelShader<Color> stage;
+  };
+  const Pass Passes[] = {
+      {"mesh_a_uv.bmp", MeshA, uvPipe, UvStage},
+      {"mesh_a_lit.bmp", MeshA, litPipe, LitStage},
+      {"mesh_b_lit.bmp", MeshB, litPipe, LitStage},
+      {"mesh_a_uv_raster.bmp", MeshA, customPipe, CustomStage},
+  };
+  for (const auto& pass : Passes)
+  {
     std::array<Color, Width * Height> targetPixels{};
     const BufferView Target{targetPixels, Width, Height, Width};
-    Pipeline pipeline;
     MeshBinding binding;
-    const auto Vs = Vertex(VsUniform);
-    if (PreparePipeline(pipeline, Vs, pixel) != DrawResult::Success ||
-        BindMesh(binding, pipeline, mesh) != DrawResult::Success ||
-        Draw(context, pipeline, binding, Vs, pixel, Target) !=
+    if (BindMesh(binding, pass.pipeline, pass.mesh) != DrawResult::Success ||
+        Draw(context, pass.pipeline, binding, Vs, pass.stage, Target) !=
             DrawResult::Success)
     {
-      std::cerr << "Draw failed\n";
+      std::cerr << "Draw failed: " << pass.path << '\n';
       return 1;
     }
-    std::cout << "Mesh " << (i == 2 ? 'B' : 'A') << " / Pixel "
-              << (i == 0 ? "Uv" : "Lit") << '\n';
     // レンダラーのRGB888をBMPライターの形式に変換する。
     std::vector<Rgb8> pixels;
     pixels.reserve(Target.pixels.size());
@@ -58,13 +75,13 @@ int main()
     {
       pixels.push_back({color.r, color.g, color.b});
     }
-    const auto Result = WriteBmp24(paths[i], pixels, Width, Height);
+    const auto Result = WriteBmp24(pass.path, pixels, Width, Height);
     if (!Result)
     {
       std::cerr << BmpErrorMessage(Result.error()) << '\n';
       return 1;
     }
-    std::cout << "Saved: " << paths[i] << '\n';
+    std::cout << "Saved: " << pass.path << '\n';
   }
   return 0;
 }

@@ -77,6 +77,13 @@ jobs:
           path: build/release/example/bmp/bunny_*.bmp
           if-no-files-found: error
 
+      - name: Upload pixel and triangle rasterizer examples
+        uses: actions/upload-artifact@v4
+        with:
+          name: raster-paths
+          path: build/release/example/bmp/mesh_a_uv*.bmp
+          if-no-files-found: error
+
   pico:
     name: Pico 2 (GCC 16)
     runs-on: ubuntu-24.04

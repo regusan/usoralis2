@@ -67,6 +67,24 @@ inline Color UvMain(const UvIn& in, const PixelUniform& u)
   return {gray, gray, gray};
 }
 
+/// @brief 深度なしのチェッカー。補間器は三角形ごとに一度だけ用意する。
+template <class Pixel>
+void RasterUv(const ScreenTriangle<UvIn>& tri,
+              const RasterContext<Pixel, PixelUniform>& ctx)
+{
+  const auto Sample = tri.MakeInterpolator();
+  tri.ForEachSpan(ctx.bounds,
+                  [&](int y, int left, int right)
+                  {
+                    auto row = ctx.target.pixels.subspan(
+                        static_cast<size_t>(y) * ctx.target.stride);
+                    for (int x = left; x < right; ++x)
+                    {
+                      row[x] = Pixel{UvMain(Sample(x, y), ctx.uniform)};
+                    }
+                  });
+}
+
 // 明るさは線形補間、IDはFlat補間する。
 /// @brief 明るさとIDに応じた色を生成する。
 inline Color LitMain(const LitIn& in, const PixelUniform& u)
