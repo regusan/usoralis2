@@ -64,3 +64,31 @@ Color Shade(const PixelIn& in, const Material& material)
 は画面上の一定の勾配、`Flat` は第1頂点の値と勾配 `T{}`（独自型ならゼロを表すこと）。
 隣接画素のシェーダーを呼ばないので三角形の境界でも勾配が定義される。
 複数属性で個別に指定でき、勾配を要求しない属性の計算や頂点キャッシュ容量は増えない。
+
+## 三角形の走査を差し替える
+
+通常のPSなら `MakePixelShader<Shade>()(uniform)` のまま。三角形の被覆・シェーディング・格納を自分で行う場合だけ、同じ位置に `MakeTriangleRasterizer<Raster>()(uniform)` を渡す。いずれも `PreparePipeline → BindMesh → Draw` は共通で、メッシュの型・SIMD幅・走査方向は契約に含まない。
+
+```cpp
+struct In {};
+struct Ink { std::uint16_t color; };
+
+// 深度バッファを使わずにRGB565の色ターゲットを塗る。
+void Raster(const usoralis::ScreenTriangle<In>& tri,
+            const usoralis::RasterContext<std::uint16_t, Ink>& ctx)
+{
+  tri.ForEachSpan(ctx.bounds, [&](int y, int left, int right) {
+    auto* row = ctx.target.pixels.data() + size_t(y) * ctx.target.stride;
+    std::fill(row + left, row + right, ctx.uniform.color);
+  });
+}
+
+const Ink ink{0xf800};
+const auto stage = usoralis::MakeTriangleRasterizer<Raster>()(ink);
+// 従来のpsの位置にstage: PreparePipeline(pipe, vs, stage);
+// BindMesh(binding, pipe, mesh); Draw(context, pipe, binding, vs, stage, target);
+```
+
+各呼び出しは近遠面クリップ後の三角形1枚分。三角形がクリップされると、元の三角形1枚から0回または複数回呼ばれる。頂点順を維持し、背面除去は行わない。`screen[i]` はターゲット全体基準の画素座標、`invW[i]` は1/w、`ndcZ[i]` はz/w、`values[i]` はリンクした属性の値。XYは頂点自体をクリップせず、`ctx.bounds` がビューポートとターゲットの交差（半開区間）を示す。独自処理はこの範囲を守り、必要ならD16のテスト・更新を行う。深度が無効（未指定、またはAlways＋書込なし）なら `ctx.depth == nullptr`。D16のstrideは色と独立。`tri` と `ctx` はコールバック内のみ有効。
+
+`ForEachSpan` は任意。使わなければ走査線は生成されない。自前のタイル走査でも、必要なら `auto sample = tri.MakeInterpolator();` を一度作り、`sample(x,y)` で画素中心の `In`（要求した `Gradient<T>` を含む）を得られる。いずれの補助も使用しなければ、その処理は発生しない。

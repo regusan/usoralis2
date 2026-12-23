@@ -577,34 +577,14 @@ size_t ClipDepthPlane(std::span<const DepthClipVertex> input,
   return count;
 }
 
-/// @brief 同次深度範囲内の三角形を描画する。
+/// @brief 投影済み三角形を標準の画素シェーダーで描画する。
 template <auto Main, bool Default, class In, class U>
-void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
-                    const std::array<In, 3>& values, const U& uniform)
+void RasterProjectedPixels(const RasterJob& job, const std::array<Vec2, 3>& p,
+                           const std::array<Vec2, 3>& screen,
+                           const std::array<float, 3>& invW,
+                           const std::array<float, 3>& ndcZ,
+                           const std::array<In, 3>& values, const U& uniform)
 {
-  std::array<Vec2, 3> p, screen;
-  std::array<float, 3> invW, ndcZ;
-  for (int i = 0; i < 3; ++i)
-  {
-    const auto C = clip[i];
-    if (!(C.w > 0 && C.w <= 3.402823466e38f))
-    {
-      return;
-    }
-    invW[i] = 1.0f / C.w;
-    ndcZ[i] = C.z * invW[i];
-    p[i] = {C.x * invW[i], C.y * invW[i]};
-    screen[i] = {
-        static_cast<float>(job.region.x) +
-            (p[i].x + 1) * (static_cast<float>(job.region.width) * 0.5f),
-        static_cast<float>(job.region.y) +
-            (1 - p[i].y) * (static_cast<float>(job.region.height) * 0.5f)};
-    if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
-          screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
-    {
-      return;
-    }
-  }
   CoverageSetup coverage;
   if (!SetupCoverage(screen, job.region.bounds, coverage))
   {
@@ -710,6 +690,73 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
     }
   };
   WalkScanline2(coverage, span);
+}
+
+/// @brief 同次深度範囲内の三角形を描画する。
+template <auto Main, bool Default, class In, class U>
+void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
+                    const std::array<In, 3>& values, const U& uniform)
+{
+  std::array<Vec2, 3> p, screen;
+  std::array<float, 3> invW, ndcZ;
+  for (int i = 0; i < 3; ++i)
+  {
+    const auto C = clip[i];
+    if (!(C.w > 0 && C.w <= 3.402823466e38f))
+    {
+      return;
+    }
+    invW[i] = 1.0f / C.w;
+    ndcZ[i] = C.z * invW[i];
+    p[i] = {C.x * invW[i], C.y * invW[i]};
+    screen[i] = {
+        static_cast<float>(job.region.x) +
+            (p[i].x + 1) * (static_cast<float>(job.region.width) * 0.5f),
+        static_cast<float>(job.region.y) +
+            (1 - p[i].y) * (static_cast<float>(job.region.height) * 0.5f)};
+    if (!(screen[i].x >= -3.402823466e38f && screen[i].x <= 3.402823466e38f &&
+          screen[i].y >= -3.402823466e38f && screen[i].y <= 3.402823466e38f))
+    {
+      return;
+    }
+  }
+  using S = Signature<decltype(Main)>;
+  if constexpr (S::IsTriangle)
+  {
+    // 独自経路では走査線・属性平面・D16処理を作らない。
+    const float Area = Edge(screen[0], screen[1], screen[2]);
+    if (Area == 0 || !std::isfinite(Area))
+    {
+      return;
+    }
+    const auto& bounds = job.region.bounds;
+    auto outside = [](float a, float b, float c, int begin, int end)
+    {
+      return std::max({a, b, c}) < begin || std::min({a, b, c}) >= end;
+    };
+    if (outside(screen[0].x, screen[1].x, screen[2].x, bounds.x0, bounds.x1) ||
+        outside(screen[0].y, screen[1].y, screen[2].y, bounds.y0, bounds.y1))
+    {
+      return;
+    }
+    using Pixel = typename S::Pixel;
+    const ScreenTriangle<typename S::In> tri{screen, invW, ndcZ, values};
+    const RasterContext<Pixel, U> context{
+        {{static_cast<Pixel*>(job.target.data), job.target.size},
+         job.target.width,
+         job.target.height,
+         job.target.stride},
+        job.depth,
+        bounds,
+        job.depthState,
+        uniform};
+    Main(tri, context);
+  }
+  else
+  {
+    RasterProjectedPixels<Main, Default>(job, p, screen, invW, ndcZ, values,
+                                         uniform);
+  }
 }
 
 /// @brief 近遠面を横切る三角形を切り取り、残った多角形を描画する。

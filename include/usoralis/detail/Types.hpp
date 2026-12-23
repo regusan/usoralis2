@@ -12,6 +12,26 @@ namespace usoralis
 template <class Pixel>
 struct BufferView;
 using DepthBufferView = BufferView<uint16_t>;
+
+/// @brief D16に量子化した入力値とバッファ値の比較。
+enum class DepthCompare : uint8_t
+{
+  Never,
+  Less,
+  LessEqual,
+  Equal,
+  NotEqual,
+  GreaterEqual,
+  Greater,
+  Always
+};
+
+/// @brief 深度比較と、通過時に深度を書き込むかを指定する。
+struct DepthState
+{
+  DepthCompare compare = DepthCompare::Less;
+  bool write = true;
+};
 }  // namespace usoralis
 
 namespace usoralis::detail
@@ -122,6 +142,7 @@ struct RasterJob
   const RasterRegion& region;
   const DepthBufferView* depth = nullptr;
   DepthOperation depthOperation{};
+  DepthState depthState{};
 };
 // VSの入出力インターフェースと専用頂点カーネルの入口。
 /// @brief 頂点シェーダーのインターフェースと実行入口。
