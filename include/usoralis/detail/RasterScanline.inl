@@ -740,8 +740,8 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
       return;
     }
     using Pixel = typename S::Pixel;
-    const ScreenTriangle<typename S::In> tri{screen, invW, ndcZ, values};
-    const RasterContext<Pixel, U> context{
+    const ScreenTriangle<typename S::In> Tri{screen, invW, ndcZ, values};
+    const RasterContext<Pixel, U> Context{
         {{static_cast<Pixel*>(job.target.data), job.target.size},
          job.target.width,
          job.target.height,
@@ -750,7 +750,7 @@ void RasterTriangle(const RasterJob& job, const std::array<Vec4, 3>& clip,
         bounds,
         job.depthState,
         uniform};
-    Main(tri, context);
+    Main(Tri, Context);
   }
   else
   {

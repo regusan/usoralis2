@@ -188,23 +188,24 @@ void Check()
                                                            : ClearDepth));
         if (x < ColorStride)
         {
-          const auto& A = actual[y * ColorStride + x];
-          const auto& R = reference[y * ColorStride + x];
-          Require(A.id == R.id && std::abs(A.value - R.value) < 2e-5f &&
-                  std::abs(A.dx - R.dx) < 2e-5f &&
-                  std::abs(A.dy - R.dy) < 2e-5f);
+          const auto& actualPixel = actual[y * ColorStride + x];
+          const auto& referencePixel = reference[y * ColorStride + x];
+          Require(actualPixel.id == referencePixel.id &&
+                  std::abs(actualPixel.value - referencePixel.value) < 2e-5f &&
+                  std::abs(actualPixel.dx - referencePixel.dx) < 2e-5f &&
+                  std::abs(actualPixel.dy - referencePixel.dy) < 2e-5f);
           if (Covered)
           {
             ++count;
-            Require(A.id == Ids[Which == 0 ? 0 : 3]);
+            Require(actualPixel.id == Ids[Which == 0 ? 0 : 3]);
             if constexpr (std::same_as<In, Differential>)
             {
-              Require(std::abs(A.dx) + std::abs(A.dy) > 0);
+              Require(std::abs(actualPixel.dx) + std::abs(actualPixel.dy) > 0);
             }
           }
           else
           {
-            Require(A.id == 0);
+            Require(actualPixel.id == 0);
           }
         }
       }
