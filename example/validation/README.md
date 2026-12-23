@@ -24,7 +24,7 @@ CTest では画像を `build/validation/output/<テスト名>/` に出力する�
 
 | 実行ファイルと引数 | 出力 | 確かめること |
 | --- | --- | --- |
-| `app_vertex_demo triangle` | `triangle.bmp` | パススルー VS、単色 PS、三角形1枚の最小構成。 |
+| `app_vertex_demo triangle` | `triangle.bmp`、`triangle_raster.bmp` | 同じ VS・メッシュ・Uniform を通常の単色 PS と独自の `SolidRaster` に渡す。後者は PS を呼ばず、被覆区間に直接書く最小構成。 |
 | `app_vertex_demo texture` | `texture_perspective.bmp`、`texture_linear.bmp` | 同じテクスチャと PS で、透視補正と画面線形の違いを見る。 |
 | `app_vertex_demo packed` | `packed.bmp`、`float.bmp` | XY を `int16_t × 2` に圧縮して VS で復元。XY の容量は8→4バイトで、同じ格子上の float 版と画素が一致する。 |
 | `app_vertex_demo arm` | `arm_00.bmp` ～ `arm_11.bmp` | 肩・肘・手首の親子変換を Uniform で渡す。頂点はそれぞれ1本のボーンに従う剛体スキニング。 |

@@ -93,6 +93,8 @@ const auto stage = usoralis::MakeTriangleRasterizer<Raster>()(ink);
 
 `ForEachSpan` は任意。使わなければ走査線は生成されない。自前のタイル走査でも、必要なら `auto sample = tri.MakeInterpolator();` を一度作り、`sample(x,y)` で画素中心の `In`（要求した `Gradient<T>` を含む）を得られる。いずれの補助も使用しなければ、その処理は発生しない。
 
+動く利用例：[単色PSと独自走査の最小例](example/validation/Vertex.cpp)、[Hostの切り替え](example/bmp/main.cpp)、[RGB888/RGB565で共用するUV走査](example/common/Scene.hpp)。[ビルド・実行手順](BUILD.md)も参照。
+
 ## 2×2 VQテクスチャ
 
 任意のシェーダーから `<usoralis/TextureVq.hpp>` を個別に使用できる。レンダラーや表示先に形式を追加する必要はない。

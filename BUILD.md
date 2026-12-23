@@ -44,7 +44,7 @@ docker run --rm -v "$PWD:/work" -w /work gcc:16.2.0-trixie bash -c 'apt-get upda
 ./build/release/tests/usoralis-attribute-check
 ```
 
-Scanline2のBMPサンプルが3枚のBMPを出力する。ベンチマークは初期版・重心座標増分版・属性増分版を比較する。
+`usoralis-bmp` は既存の3枚に加え、同じメッシュ・UV・Uniformを独自ラスタライザーに渡した `mesh_a_uv_raster.bmp` を出力する。対応する通常PS版は `mesh_a_uv.bmp`。ベンチマークは初期版・重心座標増分版・属性増分版を比較する。
 
 Stanford Bunny（35,947頂点、69,451三角形）の位置・法線・インデックスをヘッダーから参照し、3方向のBMPを出力する。D16_UNORMのLESS深度テストで遮蔽を判定し、毎フレームの深度ソートは行わない。アセットの出典・利用条件は `example/assets/README.md` を参照。
 
@@ -101,6 +101,7 @@ Windowsでは `powershell -ExecutionPolicy Bypass -File tools/benchmark/Collect.
 - `flash_*` の parameter は作業セットのバイト数。ランダム読み出しは独立アドレスのアクセスレートであり、ポインタ追跡レイテンシではない。
 - `triangle_count` は256組を超える三角形でインデックスを再利用する。CSVに実頂点数と事前計算したカバレッジ画素数も収録する。
 - `interpolation` は0=なし、1=Flat、2=NoPerspective、3=Perspective 1成分、4=UV 2成分、5=4成分、6=8成分。
+- `rasterizer_uv` は同じ16三角形のチェッカーを通常PS（0）と独自三角形処理（1）で比較する。LCD転送あり・なしを別々に記録する。
 - `bunny_shader` と `bunny_rotation` は0=Unlit、1=頂点Lambert、2=ピクセルLambert、3=頂点Phong、4=ピクセルPhong、5=簡易GGX PBR、6=法線色（手続きMatCap風）。LOD3を使用する。
 - `bunny_fixed` はFullでLOD0〜5、QuickでLOD3を計測する。
 - 描画のみの行（triangles/s）にはクリア・頂点処理・ラスタライズ等を含む。frames/sはLCD転送込み。Bunnyのシェーディング画素数は未計測。`BENCH_CACHE`は描画のみの計測直後の1 Drawのキャッシュヒット・ミス数。
