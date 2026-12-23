@@ -221,10 +221,14 @@ Vertex Transform(const Vertex& v, const Empty&)
 
 std::uint16_t Shade(const Input& in, const View& texture)
 {
-  const auto& Dx = in.uv.dx;
-  const auto& Dy = in.uv.dy;
+  const auto& dx = in.uv.dx;
+  const auto& dy = in.uv.dy;
   const auto Level =
-      texture.Level(texture.SelectLevel({Dx.x, Dx.y}, {Dy.x, Dy.y}));
+      texture.Level(texture.SelectLevel({dx.x, dx.y}, {dy.x, dy.y}));
+  if (!Level)
+  {
+    return 0;
+  }
   const auto X = static_cast<std::size_t>(in.uv.value.x *
                                           static_cast<float>(Level->width));
   const auto Y = static_cast<std::size_t>(in.uv.value.y *
