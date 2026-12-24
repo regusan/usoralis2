@@ -174,3 +174,32 @@ For AVX512 minimum 8 the average useful lanes per 16-lane block are
 12.89, 13.65, 14.50 respectively. Minimum 1 uses vector instructions on
 every depth sample but the 240px view averages only 2.01 active lanes,
 and 1200px overview 3.91. The counts describe vector coverage, not speedup.
+
+### Warm timing (non-instrumented release)
+
+GCC 16.2, -O3 -ffp-contract=off, shared Xeon Platinum 8573C, 9 workers.
+Same full-buffer + early cull + sea/opaque LOD, AVX512 projection, FP16 tone.
+Each policy 5 frames in alternating order; first discarded, 4 warm frames.
+Total render excludes output file write and startup. Draw is sum of main and
+reflection US2 submission/raster time, not entire render. No raw capture or
+AK_COUNTERS. Shared machine load varied substantially, so these are
+observations, not statistically conclusive speedup claims.
+
+| Size | Kernel/min | Frame median [range] ms | Draw median [range] ms | per-cycle median frame ratio | per-cycle median draw ratio |
+|---|---|---:|---:|---:|---:|
+| 240x240 | scalar/8 | 550.0 [502.6–764.2] | 247.0 [193.4–297.5] | 1.000 | 1.000 |
+| 240x240 | avx2/8 | 410.7 [375.8–546.7] | 150.9 [129.4–236.9] | 0.734 | 0.660 |
+| 240x240 | avx512/8 | 501.9 [395.2–678.6] | 215.7 [183.3–247.7] | 0.823 | 0.885 |
+| 240x240 | avx512/16 | 526.2 [348.0–1359.7] | 249.3 [115.4–453.1] | 0.806 | 0.881 |
+| 240x240 | avx512/1 | 582.0 [380.1–859.7] | 241.9 [161.7–450.5] | 0.910 | 0.967 |
+| 1200x769 | scalar/8 | 1720.8 [1582.1–3552.4] | 544.2 [457.5–982.6] | 1.000 | 1.000 |
+| 1200x769 | avx2/8 | 2092.1 [1622.2–3498.0] | 606.6 [558.0–836.4] | 1.110 | 1.231 |
+| 1200x769 | avx512/8 | 1687.3 [1493.4–2048.8] | 457.7 [393.2–549.4] | 1.006 | 0.733 |
+| 1200x769 | avx512/16 | 1823.3 [1352.6–2228.8] | 576.2 [382.2–756.6] | 1.090 | 1.087 |
+| 1200x769 | avx512/1 | 1899.7 [1425.5–2126.3] | 594.1 [408.6–691.5] | 1.128 | 1.171 |
+
+AVX2 min8 was the fastest observed 240px policy; AVX512 min8 reduced
+1200px draw median (544.2→457.7ms) but did not establish whole-frame speedup
+(per-cycle median frame ratio 1.006). Minimum 1 fills very few lanes per
+block on short spans; forcing SIMD is not recommended. Keep scalar default,
+and benchmark the alternative on a quiet or target machine.
