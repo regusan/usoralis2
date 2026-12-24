@@ -11,6 +11,7 @@
 #include <iostream>
 #include <limits>
 #include <numeric>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -150,6 +151,7 @@ Assets load(const fs::path& dir)
     }
   }
   ApplyAkashioMaterialPatches(a.mats);
+  for(auto& m:a.mats)ak::preparePbrMaterial(m);
   for (auto& c : a.cams)
   {
     c.name[95] = 0;
@@ -228,6 +230,7 @@ bool inside(const Lens& l, const Cluster& c)
          maxDot(add3(l.f, mul3(l.up, l.sy))) >= 0 &&
          maxDot(sub3(l.f, mul3(l.up, l.sy))) >= 0;
 }
+#include "water_lod.hpp"
 struct In
 {
   uint32_t corner;
@@ -262,6 +265,8 @@ struct DrawParams
 {
   const Pending* data;
   float* depth = nullptr;
+  int minRow=0,maxRow=std::numeric_limits<int>::max();
+  bool fullCoverage=false;
 };
 Out vertex(const In& in, const DrawParams& un)
 {
@@ -473,6 +478,7 @@ double raster(const Assets& a, const std::vector<Cluster>& groups,
             << a.tris.size() << "; ";
   return sec(t);
 }
+#include "full_raster.hpp"
 struct Color
 {
   unsigned char r, g, b;
@@ -500,7 +506,9 @@ struct Surface
   float sign;
   uint32_t mat;
 };
-Surface surface(const Assets& a, VisPixel gp)
+struct TangentEntry{uint32_t id=UINT32_MAX;V t={};float sign=1;};
+using TangentCache=std::array<TangentEntry,8>;
+Surface surface(const Assets& a, VisPixel gp,TangentCache* cache=nullptr)
 {
   const auto& tri = a.tris[gp.id];
   const auto& v = tri.v;
@@ -508,8 +516,11 @@ Surface surface(const Assets& a, VisPixel gp)
   float b = gp.b, c = gp.c;
   V n = norm3(interp(v[0].n, v[1].n, v[2].n, b, c)), t = {};
   float sg = 1;
-  if (m.normalIndex >= 0)
+  if (m.normalIndex >= 0 && !(m.flags & 4u))
   {
+    TangentEntry* ce=cache? &(*cache)[gp.id%cache->size()] : nullptr;
+    if(ce && ce->id==gp.id){t=ce->t; sg=ce->sign;}
+    else{
     V e1 = sub3(v[1].p, v[0].p), e2 = sub3(v[2].p, v[0].p);
     float u1 = v[1].uv.x - v[0].uv.x, u2 = v[2].uv.x - v[0].uv.x,
           v1 = v[1].uv.y - v[0].uv.y, v2 = v[2].uv.y - v[0].uv.y,
@@ -518,6 +529,8 @@ Surface surface(const Assets& a, VisPixel gp)
     if (std::abs(det) > 1.e-10f)
     {
       t = norm3(mul3(sub3(mul3(e1, v2), mul3(e2, v1)), sg));
+    }
+    if(ce)*ce={gp.id,t,sg};
     }
   }
   return {interp(v[0].p, v[1].p, v[2].p, b, c),     n,  t,
@@ -629,6 +642,11 @@ int main(int argc, char** argv)
         hdrShadows(a.tris, a.mats, hdrLight);
     std::cerr << "load+clusters " << loadTime
               << "s; static raster shadow build " << sec(t) << "s\n";
+    std::unique_ptr<WaterLod> lod;
+    if(const char* mode=std::getenv("AK_LOD"); mode && std::string_view(mode)!="0"){
+      try { lod=std::make_unique<WaterLod>(a); }
+      catch(const std::exception& e){ std::cerr<<"LOD_FALLBACK "<<e.what()<<"\n"; }
+    }
     std::vector<Color> img(size_t(w) * h);
     if (stream)
     {
@@ -660,28 +678,19 @@ int main(int argc, char** argv)
       }
       auto ft = Clock::now();
       Lens lens(cur, w, h);
-      // Coverage MSAA: shade homogeneous interiors once, evaluate distinct
-      // visibilities at edges. Still camera & live viewer default to 4x / 1x
-      // respectively. Same mesh and materials.
-      int sampleScale = stream ? 1 : 2;
-      if (const char* e = std::getenv("AKASHIO_MSAA"))
-      {
-        sampleScale = std::atoi(e) == 4 ? 2 : 1;
-      }
-      if (size_t(w) * h > 5000000)
-      {
-        sampleScale = 1;
-      }
-      int rw = w * sampleScale, rh = h * sampleScale;
-      std::vector<VisPixel> g(size_t(rw) * rh);
-      auto rast = raster(a, groups, lens, rw, rh, g);
+      // One coverage and depth sample per pixel.
+      std::vector<VisPixel> g(size_t(w)*h);
+      std::vector<Cluster> chosen;
+      if(lod)chosen=lod->choose(lens,w,h);
+      const auto& frameGroups=lod?chosen:groups;
+      auto rast = rasterMode(a, frameGroups, lens, w, h, g);
       auto t0 = Clock::now();
       size_t covered = 0;
-      auto shadeSample = [&](const Surface& sf, V eye)
+      auto shadeSample = [&](const Surface& sf, V eye,ak::WaterCache* wc=nullptr)
       {
         return ak::shade(a.mats[sf.mat], a.tex, sf.world, sf.n, sf.uv, eye,
                          light, shadows.sun(sf.world, sf.n, light), sf.tangent,
-                         sf.sign, hdrShadows.sun(sf.world, sf.n, hdrLight));
+                         sf.sign, hdrShadows.sun(sf.world, sf.n, hdrLight),wc);
       };
       // One reduced-resolution mirrored raster pass for opaque geometry. No ray
       // queries. Skip it altogether on deck cameras that cannot see water.
@@ -703,11 +712,12 @@ int main(int argc, char** argv)
       {
         auto rt = Clock::now();
         std::vector<VisPixel> mg(size_t(mw) * mh);
-        raster(a, groups, mirrored, mw, mh, mg, true);
+        rasterMode(a, lod?lod->opaqueGroups:groups, mirrored, mw, mh, mg, true);
         mirror.resize(mg.size());
         rows(mh,
              [&](int y)
              {
+               TangentCache tc{};
                for (int x = 0; x < mw; ++x)
                {
                  size_t i = size_t(y) * mw + x;
@@ -715,7 +725,7 @@ int main(int argc, char** argv)
                  {
                    continue;
                  }
-                 auto sf = surface(a, mg[i]);
+                 auto sf = surface(a, mg[i],&tc);
                  if (sf.world.z < -.25f)
                  {
                    continue;
@@ -739,26 +749,30 @@ int main(int argc, char** argv)
       {
         probe.resize(size_t(w) * h);
       }
+      std::vector<size_t> shadeCalls(h),waterCalls(h),skyCalls(h);
       rows(h,
            [&](int y)
            {
+             TangentCache tc{};
+             size_t shaded=0,waterShaded=0,skyShaded=0;
              for (int x = 0; x < w; x++)
              {
                auto pi = size_t(y) * w + x;
-               size_t startPix = size_t(y * sampleScale) * rw + x * sampleScale;
-               auto resolve = [&](VisPixel gp, float pxoff, float pyoff)
-               {
-                 V col;
+               VisPixel gp = g[pi];
+               V col;
                  if (gp.id == UINT32_MAX)
                  {
-                   col = ak::sky(lens.ray((2.f * (x + pxoff)) / w - 1,
-                                          1 - (2.f * (y + pyoff)) / h),
+                   ++skyShaded;
+                   col = ak::sky(lens.ray((2.f * (x + .5f)) / w - 1,
+                                          1 - (2.f * (y + .5f)) / h),
                                  light);
                  }
                  else
                  {
-                   auto sf = surface(a, gp);
-                   col = shadeSample(sf, lens.eye);
+                   auto sf = surface(a, gp,&tc);
+                   ++shaded;waterShaded+=(a.mats[sf.mat].flags&1u)!=0;
+                   ak::WaterCache wc;
+                   col = shadeSample(sf, lens.eye, &wc);
                    if ((a.mats[sf.mat].flags & 1u) && !mirror.empty())
                    {
                      auto cp = mirrored.project({sf.world.x, sf.world.y, 0});
@@ -777,38 +791,11 @@ int main(int argc, char** argv)
                        {
                          col = ak::applyWaterReflection(
                              col, rs.radiance, sf.world, sf.n, lens.eye, light,
-                             rs.coverage);
+                             rs.coverage,&wc);
                        }
                      }
                    }
                  }
-                 return col;
-               };
-               VisPixel gp = g[startPix];
-               V col;
-               if (sampleScale == 1)
-               {
-                 col = resolve(gp, .5f, .5f);
-               }
-               else
-               {
-                 VisPixel p1 = g[startPix + 1], p2 = g[startPix + rw],
-                          p3 = g[startPix + rw + 1];
-                 if (gp.id == p1.id && gp.id == p2.id && gp.id == p3.id)
-                 {
-                   gp.b = .25f * (gp.b + p1.b + p2.b + p3.b);
-                   gp.c = .25f * (gp.c + p1.c + p2.c + p3.c);
-                   col = resolve(gp, .5f, .5f);
-                 }
-                 else
-                 {
-                   col = mul3(add3(add3(resolve(gp, .25f, .25f),
-                                        resolve(p1, .75f, .25f)),
-                                   add3(resolve(p2, .25f, .75f),
-                                        resolve(p3, .75f, .75f))),
-                              .25f);
-                 }
-               }
                if (debugOut)
                {
                  auto& z = probe[pi];
@@ -823,6 +810,7 @@ int main(int argc, char** argv)
                }
                img[pi] = rgb8(ak::tonemap(col, .732f));
              }
+             shadeCalls[y]=shaded;waterCalls[y]=waterShaded;skyCalls[y]=skyShaded;
            });
       if (debugOut)
       {
@@ -838,9 +826,12 @@ int main(int argc, char** argv)
         covered += v.id != UINT32_MAX;
       }
       std::cerr << "camera=" << cam->name << " frame=" << frame << " " << w
-                << "x" << h << " msaa=" << sampleScale * sampleScale
+                << "x" << h << " msaa=1"
                 << " ras=" << rast << "s lighting=" << lightTime
-                << "s total=" << sec(ft) << "s covered=" << covered << "\n";
+                << "s total=" << sec(ft) << "s covered=" << covered
+                << " shade=" << std::accumulate(shadeCalls.begin(),shadeCalls.end(),size_t(0))
+                << " water=" << std::accumulate(waterCalls.begin(),waterCalls.end(),size_t(0))
+                << " sky=" << std::accumulate(skyCalls.begin(),skyCalls.end(),size_t(0)) << "\n";
       if (stream)
       {
         double elapsed = sec(ft);

@@ -1,4 +1,5 @@
 #pragma once
+#include "coverage64.hpp"
 // us2の標準カバレッジ走査(ForEachSpan)と補間を利用。
 // 利用側のFP32逆深度を使用し、遠景でも近接する表面を分離する。
 inline void FragmentRaster(const u::ScreenTriangle<PixIn>& tri,
@@ -17,9 +18,7 @@ inline void FragmentRaster(const u::ScreenTriangle<PixIn>& tri,
                dv = double(tri.invW[2]) - d0;
   const double dx = (du * vy - dv * uy) / det, dy = (ux * dv - vx * du) / det;
   const auto sample = tri.MakeInterpolator();
-  tri.ForEachSpan(
-      ctx.bounds,
-      [&](int y, int left, int right)
+  auto drawSpan = [&](int y, int left, int right)
       {
         double q = d0 + dx * (double(left) + .5 - p[0].x) +
                    dy * (double(y) + .5 - p[0].y);
@@ -36,5 +35,10 @@ inline void FragmentRaster(const u::ScreenTriangle<PixIn>& tri,
             *dst = {s.bary.x, s.bary.y, s.id};
           }
         }
-      });
+      };
+  auto bounds=ctx.bounds;
+  bounds.y0=std::max(bounds.y0,ctx.uniform.minRow);
+  bounds.y1=std::min(bounds.y1,ctx.uniform.maxRow);
+  if(ctx.uniform.fullCoverage)fullcov::spans(tri.screen,bounds,drawSpan);
+  else tri.ForEachSpan(bounds,drawSpan);
 }

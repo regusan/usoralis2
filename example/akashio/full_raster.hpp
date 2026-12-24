@@ -1,0 +1,117 @@
+#pragma once
+// Full buffer path: project and clip once globally, then partition work by
+// non-overlapping scan rows. The pixel/depth buffers are never tiled.
+struct ProjectedTri{
+  CutVert v[3];
+  uint32_t id;
+};
+double rasterFull(const Assets& a,const std::vector<Cluster>& groups,const Lens& lens,
+                  int w,int h,std::vector<VisPixel>& vis,bool reflectionPass=false){
+  auto start=Clock::now();
+  constexpr int Batch=3072;
+  unsigned workers=std::clamp(std::thread::hardware_concurrency(),1u,9u);
+  workers=std::min(workers,unsigned(h));
+  struct ProjectedGroup {std::vector<ProjectedTri> tris; std::array<std::vector<uint32_t>,9> stripes;};
+  std::vector<ProjectedGroup> projected(groups.size());
+  auto stripe=[&](int y){return unsigned((size_t(y+1)*workers-1)/h);};
+  std::vector<size_t> visited(groups.size()),transformed(groups.size());
+  std::atomic<size_t> next{0};
+  std::vector<std::thread> threads;
+  for(unsigned k=0;k<workers;k++)threads.emplace_back([&]{
+    size_t i;
+    while((i=next.fetch_add(1))<groups.size()){
+      const auto& g=groups[i];if(!inside(lens,g))continue;
+      visited[i]=g.count;
+      auto& group=projected[i];auto& out=group.tris;out.reserve(g.count);
+      for(uint32_t j=g.start;j<g.start+g.count;j++){
+        const auto& tri=a.tris[j];
+        if(reflectionPass&&((a.mats[tri.m].flags&1u)||
+          (tri.v[0].p.z<-.35f&&tri.v[1].p.z<-.35f&&tri.v[2].p.z<-.35f)))continue;
+        transformed[i]++;
+        CutVert ring[2][12];unsigned andCode=63,orCode=0;
+        for(int k=0;k<3;k++){
+          auto cp=lens.project(tri.v[k].p);
+          ring[0][k]={cp,{float(k==1),float(k==2)}};
+          auto mask=code(cp); andCode&=mask;orCode|=mask;
+        }
+        if(andCode)continue;
+        int nn=3,side=0;
+        for(int pk=0;pk<6&&nn>=3;pk++)if(orCode&(1u<<pk)){
+          nn=clipEdge(ring[side],nn,ring[1-side],pk);side=1-side;
+        }
+        for(int k=1;k+1<nn;k++){
+          ProjectedTri p{{ring[side][0],ring[side][k],ring[side][k+1]},j};
+          float lo=1.e30f,hi=-1.e30f;
+          bool valid=true;
+          for(auto cv:p.v){
+            if(!(cv.p.w>0)){valid=false;break;}
+            float y=(1-cv.p.y/cv.p.w)*(.5f*h);
+            if(!std::isfinite(y)){valid=false;break;}
+            lo=std::min(lo,y);hi=std::max(hi,y);
+          }
+          if(!valid)continue;
+          // Conservative scheduling bounds include fixed-point rounding
+          // and any roundoff from renderer projection.
+          int y0=std::clamp(int(std::floor(lo))-1,0,h);
+          int y1=std::clamp(int(std::ceil(hi))+2,0,h);
+          if(y0<y1){auto idx=uint32_t(out.size());out.push_back(p);
+            for(unsigned k=stripe(y0);k<=stripe(y1-1);k++)group.stripes[k].push_back(idx);}
+        }
+      }
+    }
+  });
+  for(auto& t:threads)t.join();threads.clear();
+  auto projectSec=sec(start);
+  auto binStart=Clock::now();
+  size_t emitted=0,submitted=0;
+  for(auto& group:projected){emitted+=group.tris.size();
+    for(unsigned k=0;k<workers;k++)submitted+=group.stripes[k].size();}
+  auto binSec=sec(binStart);
+  auto drawStart=Clock::now();
+  std::vector<float> depth(size_t(w)*h,0.f);
+  u::BufferView buffer{std::span(vis),w,h,size_t(w)};
+  for(unsigned k=0;k<workers;k++)threads.emplace_back([&,k]{
+    int y0=int(size_t(h)*k/workers),y1=int(size_t(h)*(k+1)/workers);
+    std::vector<Pending> pending(Batch);
+    DrawParams un{pending.data(),depth.data(),y0,y1,true};
+    u::RenderStorage<16384,64> st;auto ctx=st.Context();
+    auto vs=u::MakeVertexShader<vertex>()(un);
+    auto ps=u::MakeTriangleRasterizer<FragmentRaster>()(un);
+    u::Pipeline pipeline;
+    require(u::PreparePipeline(pipeline,vs,ps)==u::DrawResult::Success,"full pipeline failed");
+    uint32_t corners[Batch];uint16_t indices[Batch];
+    std::iota(std::begin(corners),std::end(corners),0u);
+    std::iota(std::begin(indices),std::end(indices),uint16_t(0));
+    const u::Stream attr[]={u::SoA("corner",corners)};
+    int used=0;
+    auto flush=[&]{
+      if(!used)return;
+      u::Mesh m{attr,std::span(indices,used),size_t(used)};
+      u::MeshBinding binding;
+      require(u::BindMesh(binding,pipeline,m)==u::DrawResult::Success,"full bind failed");
+      require(u::Draw(ctx,pipeline,binding,vs,ps,buffer)==u::DrawResult::Success,"full draw failed");
+      used=0;
+    };
+    for(auto& group:projected)for(auto i:group.stripes[k]){
+      const auto& p=group.tris[i];
+      if(used+3>Batch)flush();
+      for(auto v:p.v)pending[used++]={v,p.id};
+    }
+    flush();
+  });
+  for(auto& t:threads)t.join();
+  auto elapsed=sec(start);
+  std::cerr<<"FULL_RASTER pass="<<(reflectionPass?"reflection":"main")
+    <<" workers="<<workers<<" visited="<<std::accumulate(visited.begin(),visited.end(),size_t(0))
+    <<" transformed="<<std::accumulate(transformed.begin(),transformed.end(),size_t(0))
+    <<" clipped="<<emitted<<" submitted="<<submitted
+    <<" projectMs="<<1000*projectSec<<" binMs="<<1000*binSec<<" drawMs="<<1000*sec(drawStart)
+    <<" totalMs="<<elapsed*1000<<"; ";
+  return elapsed;
+}
+double rasterMode(const Assets& a,const std::vector<Cluster>& groups,const Lens& lens,
+                  int w,int h,std::vector<VisPixel>& vis,bool reflectionPass=false){
+  if(const char* e=std::getenv("AK_FULL_BUFFER");e&&std::string_view(e)!="0")
+    return rasterFull(a,groups,lens,w,h,vis,reflectionPass);
+  return raster(a,groups,lens,w,h,vis,reflectionPass);
+}
