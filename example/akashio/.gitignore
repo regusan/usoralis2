@@ -1,0 +1,7 @@
+/assets/
+/akashio
+/visibility-test
+/shader-smoke
+/*.ppm
+/*.png
+/__pycache__/

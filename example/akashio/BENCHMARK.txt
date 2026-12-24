@@ -1,0 +1,48 @@
+raster shadow: 1024x1024 30.0m, 270287 triangles, 882574 depth pixels
+raster shadow: 1024x1024 120.0m, 917060 triangles, 305396 depth pixels
+raster shadow: 1024x1024 600.0m, 946031 triangles, 13545 depth pixels
+raster shadow: 1024x1024 30.0m, 226767 triangles, 800247 depth pixels
+raster shadow: 1024x1024 120.0m, 942954 triangles, 318720 depth pixels
+raster shadow: 1024x1024 600.0m, 946031 triangles, 13215 depth pixels
+load+clusters 2.79748s; static raster shadow build 1.5844s
+us2 clipped triangles (all tiles) 602525 / source 1959919; reflect=0s; camera=KB 01 • Sea water service manifold frame=0 1200x769 msaa=4 ras=0.513535s lighting=0.703123s total=1.53073s covered=3690288
+
+raster shadow: 1024x1024 30.0m, 270287 triangles, 882574 depth pixels
+raster shadow: 1024x1024 120.0m, 917060 triangles, 305396 depth pixels
+raster shadow: 1024x1024 600.0m, 946031 triangles, 13545 depth pixels
+raster shadow: 1024x1024 30.0m, 226767 triangles, 800247 depth pixels
+raster shadow: 1024x1024 120.0m, 942954 triangles, 318720 depth pixels
+raster shadow: 1024x1024 600.0m, 946031 triangles, 13215 depth pixels
+load+clusters 1.44737s; static raster shadow build 1.40893s
+us2 clipped triangles (all tiles) 1226991 / source 1959919; us2 clipped triangles (all tiles) 906099 / source 1959919; reflect=0.624667s; camera=CAM 01  |  Arrival frame=0 1200x769 msaa=4 ras=0.677569s lighting=1.70789s total=3.3426s covered=3691200
+
+raster shadow: 1024x1024 30.0m, 270287 triangles, 882574 depth pixels
+raster shadow: 1024x1024 120.0m, 917060 triangles, 305396 depth pixels
+raster shadow: 1024x1024 600.0m, 946031 triangles, 13545 depth pixels
+raster shadow: 1024x1024 30.0m, 226767 triangles, 800247 depth pixels
+raster shadow: 1024x1024 120.0m, 942954 triangles, 318720 depth pixels
+raster shadow: 1024x1024 600.0m, 946031 triangles, 13215 depth pixels
+load+clusters 1.46452s; static raster shadow build 1.98109s
+us2 clipped triangles (all tiles) 211751 / source 1959919; reflect=0s; camera=KB 03 / valve detail frame=0 960x616 msaa=4 ras=0.343921s lighting=0.472492s total=0.899963s covered=2365440
+
+raster shadow: 1024x1024 30.0m, 270287 triangles, 882574 depth pixels
+raster shadow: 1024x1024 120.0m, 917060 triangles, 305396 depth pixels
+raster shadow: 1024x1024 600.0m, 946031 triangles, 13545 depth pixels
+raster shadow: 1024x1024 30.0m, 226767 triangles, 800247 depth pixels
+raster shadow: 1024x1024 120.0m, 942954 triangles, 318720 depth pixels
+raster shadow: 1024x1024 600.0m, 946031 triangles, 13215 depth pixels
+load+clusters 1.40587s; static raster shadow build 1.67568s
+us2 clipped triangles (all tiles) 838635 / source 1959919; us2 clipped triangles (all tiles) 433839 / source 1959919; reflect=0.181286s; camera=CAM 08 | Pilot seaward overview frame=0 1100x705 msaa=4 ras=0.487924s lighting=0.893053s total=1.70606s covered=2744644
+
+raster shadow: 1024x1024 30.0m, 270287 triangles, 882574 depth pixels
+raster shadow: 1024x1024 120.0m, 917060 triangles, 305396 depth pixels
+raster shadow: 1024x1024 600.0m, 946031 triangles, 13545 depth pixels
+raster shadow: 1024x1024 30.0m, 226767 triangles, 800247 depth pixels
+raster shadow: 1024x1024 120.0m, 942954 triangles, 318720 depth pixels
+raster shadow: 1024x1024 600.0m, 946031 triangles, 13215 depth pixels
+load+clusters 1.36231s; static raster shadow build 1.3351s
+us2 clipped triangles (all tiles) 1186453 / source 1959919; us2 clipped triangles (all tiles) 899534 / source 1959919; reflect=0.265996s; camera=CAM 01  |  Arrival frame=0 640x410 msaa=1 ras=0.40592s lighting=0.163565s total=0.865846s covered=262400
+us2 clipped triangles (all tiles) 1186453 / source 1959919; us2 clipped triangles (all tiles) 899534 / source 1959919; reflect=0.263885s; camera=CAM 01  |  Arrival frame=1 640x410 msaa=1 ras=0.370852s lighting=0.167441s total=0.899099s covered=262400
+us2 clipped triangles (all tiles) 1186453 / source 1959919; us2 clipped triangles (all tiles) 899534 / source 1959919; reflect=0.25059s; camera=CAM 01  |  Arrival frame=2 640x410 msaa=1 ras=0.463317s lighting=0.200682s total=0.94494s covered=262400
+us2 clipped triangles (all tiles) 1186453 / source 1959919; us2 clipped triangles (all tiles) 899534 / source 1959919; reflect=0.27876s; camera=CAM 01  |  Arrival frame=3 640x410 msaa=1 ras=0.372151s lighting=0.341314s total=1.01916s covered=262400
+us2 clipped triangles (all tiles) 1186453 / source 1959919; us2 clipped triangles (all tiles) 899534 / source 1959919; reflect=0.55125s; camera=CAM 01  |  Arrival frame=4 640x410 msaa=1 ras=0.459356s lighting=0.189074s total=1.21969s covered=262400
