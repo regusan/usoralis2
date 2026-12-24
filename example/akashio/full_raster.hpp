@@ -9,6 +9,7 @@ struct ProjectedTri{
 double rasterFull(const Assets& a,const std::vector<Cluster>& groups,const Lens& lens,
                   int w,int h,std::vector<VisPixel>& vis,bool reflectionPass=false,projection::Kernel projectKernel=nullptr){
   auto start=Clock::now();
+  const bool earlyCull=gEarlyPixelBoxCull;
   constexpr int Batch=3072;
   unsigned workers=std::clamp(std::thread::hardware_concurrency(),1u,9u);
   workers=std::min(workers,unsigned(h));
@@ -62,23 +63,50 @@ double rasterFull(const Assets& a,const std::vector<Cluster>& groups,const Lens&
 #endif
           );side=1-side;
         }
-        for(int k=1;k+1<nn;k++){
-          ProjectedTri p{{ring[side][0],ring[side][k],ring[side][k+1]},j};
+        for(int fan=1;fan+1<nn;fan++){
+          ProjectedTri p{{ring[side][0],ring[side][fan],ring[side][fan+1]},j};
           float lo=1.e30f,hi=-1.e30f;
-          bool valid=true;
-          for(auto cv:p.v){
+          bool valid=true,safe=true;
+          std::array<u::Vec2,3> screen{};
+          for(int vi=0;vi<3;vi++){
+            auto cv=p.v[vi];
             if(!(cv.p.w>0)){valid=false;break;}
             float y=(1-cv.p.y/cv.p.w)*(.5f*h);
             if(!std::isfinite(y)){valid=false;break;}
             lo=std::min(lo,y);hi=std::max(hi,y);
+            if(earlyCull){
+              if(cv.p.z < -cv.p.w || cv.p.z > cv.p.w)safe=false;
+              float inv=1.f/cv.p.w;
+              screen[vi]={(cv.p.x*inv+1)*(.5f*w),(1-cv.p.y*inv)*(.5f*h)};
+            }
           }
           if(!valid)continue;
-          // Conservative scheduling bounds include fixed-point rounding
-          // and any roundoff from renderer projection.
           int y0=std::clamp(int(std::floor(lo))-1,0,h);
           int y1=std::clamp(int(std::ceil(hi))+2,0,h);
-          if(y0<y1){auto idx=uint32_t(out.size());out.push_back(p);
-            for(unsigned k=stripe(y0);k<=stripe(y1-1);k++)group.stripes[k].push_back(idx);}
+          if(y0<y1){
+            if(earlyCull&&safe){
+              auto box=fullcov::conservativePixelBounds(screen,{.x0=0,.x1=w,.y0=0,.y1=h});
+              if(box.x0>=box.x1||box.y0>=box.y1){
+#ifdef AK_COUNTERS
+                ++stats[k].boxRejected;
+#endif
+                continue;
+              }
+              int old0=y0,old1=y1;
+              y0=std::max(y0,box.y0);y1=std::min(y1,box.y1);
+              if(y0>=y1){
+#ifdef AK_COUNTERS
+                ++stats[k].boxRejected;
+#endif
+                continue;
+              }
+#ifdef AK_COUNTERS
+              stats[k].stripeRejected+=(stripe(old1-1)-stripe(old0))-(stripe(y1-1)-stripe(y0));
+#endif
+            }
+            auto idx=uint32_t(out.size());out.push_back(p);
+            for(unsigned k=stripe(y0);k<=stripe(y1-1);k++)group.stripes[k].push_back(idx);
+          }
         }
       }
     }
@@ -138,7 +166,7 @@ double rasterFull(const Assets& a,const std::vector<Cluster>& groups,const Lens&
     <<" totalMs="<<elapsed*1000<<"; ";
   #ifdef AK_COUNTERS
   auto sum=[&](size_t RasterCounters::*m){size_t n=0;for(auto& st:stats)n+=st.*m;return n;};
-  std::cerr<<"COUNTERS pass="<<(reflectionPass?"reflection":"main")<<" worldVertex="<<3*std::accumulate(transformed.begin(),transformed.end(),size_t(0))<<" clipPlanes="<<sum(&RasterCounters::clipCalls)<<" clipNewVertices="<<sum(&RasterCounters::clipIntersections)<<" passThroughVS="<<sum(&RasterCounters::vs)<<" drawCalls="<<sum(&RasterCounters::draw)<<" rasterCalls="<<sum(&RasterCounters::raster)<<" rasterValid="<<sum(&RasterCounters::valid)<<" spans="<<sum(&RasterCounters::spans)<<" depthTests="<<sum(&RasterCounters::depthTests)<<" depthPass="<<sum(&RasterCounters::depthPass)<<"; ";
+  std::cerr<<"COUNTERS pass="<<(reflectionPass?"reflection":"main")<<" worldVertex="<<3*std::accumulate(transformed.begin(),transformed.end(),size_t(0))<<" clipPlanes="<<sum(&RasterCounters::clipCalls)<<" clipNewVertices="<<sum(&RasterCounters::clipIntersections)<<" passThroughVS="<<sum(&RasterCounters::vs)<<" drawCalls="<<sum(&RasterCounters::draw)<<" rasterCalls="<<sum(&RasterCounters::raster)<<" rasterValid="<<sum(&RasterCounters::valid)<<" spans="<<sum(&RasterCounters::spans)<<" depthTests="<<sum(&RasterCounters::depthTests)<<" depthPass="<<sum(&RasterCounters::depthPass)<<" boxRejected="<<sum(&RasterCounters::boxRejected)<<" stripeRejected="<<sum(&RasterCounters::stripeRejected)<<"; ";
   #endif
   return elapsed;
 }

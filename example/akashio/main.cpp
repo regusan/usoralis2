@@ -262,7 +262,8 @@ struct Pending
   CutVert v;
   uint32_t id;
 };
-struct alignas(64) RasterCounters {size_t vs=0,raster=0,valid=0,spans=0,depthTests=0,depthPass=0,draw=0,clipCalls=0,clipIntersections=0;};
+inline bool gEarlyPixelBoxCull=false;
+struct alignas(64) RasterCounters {size_t vs=0,raster=0,valid=0,spans=0,depthTests=0,depthPass=0,draw=0,clipCalls=0,clipIntersections=0,boxRejected=0,stripeRejected=0;};
 struct DrawParams
 {
   const Pending* data;
@@ -667,6 +668,7 @@ int main(int argc, char** argv)
       try{opaqueLod=std::make_unique<OpaqueLod>(a,*lod,e);}
       catch(const std::exception& ex){std::cerr<<"OPAQUE_FALLBACK "<<ex.what()<<"\n";}
     }
+    if(const char* c=std::getenv("AK_EMPTY_PIXEL_CULL"))gEarlyPixelBoxCull=std::atoi(c)!=0;
     std::vector<Color> img(size_t(w) * h);
     if (stream)
     {
@@ -683,6 +685,7 @@ int main(int argc, char** argv)
         {
           break;
         }
+        if(line=="cull 0"||line=="cull 1"){gEarlyPixelBoxCull=line.back()=='1';std::cout<<"CULL OK"<<std::endl;continue;}
         if(line.starts_with("policy ")&&opaqueLod){
           std::istringstream opt(line.substr(7));float target,err;int sphere;
           if(opt>>target>>err>>sphere && target>=0 && target<=10000 && err>=0 && err<=10){

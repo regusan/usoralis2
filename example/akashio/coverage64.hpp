@@ -16,6 +16,20 @@ struct Walker {
  I lower() const{return q+(r!=0);}
  I upper() const{return q;}
 };
+// Conservative pixel-center box, expanded by one subpixel to guard
+// projection-rounding differences. Identical 4-bit rounding to spans.
+inline u::RasterBounds conservativePixelBounds(const std::array<u::Vec2,3>& screen,u::RasterBounds bounds) {
+  I lx=INT64_MAX,ly=INT64_MAX,hx=INT64_MIN,hy=INT64_MIN;
+  for(auto p:screen){
+    if(!std::isfinite(p.x)||!std::isfinite(p.y)||std::abs(p.x)>1000000||std::abs(p.y)>1000000)return bounds;
+    auto fx=[](float f){return I(f*16+(f>=0?.5f:-.5f));};
+    I x=fx(p.x),y=fx(p.y);lx=std::min(lx,x);ly=std::min(ly,y);hx=std::max(hx,x);hy=std::max(hy,y);
+  }
+  return {.x0=int(std::max<I>(bounds.x0,ceilDiv(lx-1-8,16))),
+          .x1=int(std::min<I>(bounds.x1,floorDiv(hx+1-8,16)+1)),
+          .y0=int(std::max<I>(bounds.y0,ceilDiv(ly-1-8,16))),
+          .y1=int(std::min<I>(bounds.y1,floorDiv(hy+1-8,16)+1))};
+}
 template<class F>
 void spans(const std::array<u::Vec2,3>& screen,u::RasterBounds bounds,F span){
  constexpr I Subpixel=16;
