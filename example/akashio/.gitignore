@@ -5,3 +5,8 @@
 /*.ppm
 /*.png
 /__pycache__/
+
+/akashio-simd
+/tone-bench
+/opaque_lod.bin
+/opaque_lod.bin.json

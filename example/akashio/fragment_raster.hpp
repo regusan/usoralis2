@@ -5,6 +5,9 @@
 inline void FragmentRaster(const u::ScreenTriangle<PixIn>& tri,
                            const u::RasterContext<VisPixel, DrawParams>& ctx)
 {
+  #ifdef AK_COUNTERS
+  auto* stats=ctx.uniform.stats;if(stats)++stats->raster;
+  #endif
   const auto p = tri.screen;
   // 画面平面上の1/wは線形。クリップ後の各頂点から平面係数を求める。
   const double ux = double(p[1].x) - p[0].x, uy = double(p[1].y) - p[0].y;
@@ -14,12 +17,18 @@ inline void FragmentRaster(const u::ScreenTriangle<PixIn>& tri,
   {
     return;
   }
+  #ifdef AK_COUNTERS
+  if(stats)++stats->valid;
+  #endif
   const double d0 = tri.invW[0], du = double(tri.invW[1]) - d0,
                dv = double(tri.invW[2]) - d0;
   const double dx = (du * vy - dv * uy) / det, dy = (ux * dv - vx * du) / det;
   const auto sample = tri.MakeInterpolator();
   auto drawSpan = [&](int y, int left, int right)
       {
+        #ifdef AK_COUNTERS
+        if(stats){++stats->spans;stats->depthTests+=size_t(right-left);}
+        #endif
         double q = d0 + dx * (double(left) + .5 - p[0].x) +
                    dy * (double(y) + .5 - p[0].y);
         auto* z = ctx.uniform.depth + size_t(y) * ctx.target.stride + left;
@@ -30,6 +39,9 @@ inline void FragmentRaster(const u::ScreenTriangle<PixIn>& tri,
           const float newZ = float(q);
           if (newZ > *z && std::isfinite(newZ))
           {
+            #ifdef AK_COUNTERS
+            if(stats)++stats->depthPass;
+            #endif
             const auto s = sample(x, y);
             *z = newZ;
             *dst = {s.bary.x, s.bary.y, s.id};

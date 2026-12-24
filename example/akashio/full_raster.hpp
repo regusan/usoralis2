@@ -1,4 +1,5 @@
 #pragma once
+#include "ProjectionSimd.hpp"
 // Full buffer path: project and clip once globally, then partition work by
 // non-overlapping scan rows. The pixel/depth buffers are never tiled.
 struct ProjectedTri{
@@ -6,7 +7,7 @@ struct ProjectedTri{
   uint32_t id;
 };
 double rasterFull(const Assets& a,const std::vector<Cluster>& groups,const Lens& lens,
-                  int w,int h,std::vector<VisPixel>& vis,bool reflectionPass=false){
+                  int w,int h,std::vector<VisPixel>& vis,bool reflectionPass=false,projection::Kernel projectKernel=nullptr){
   auto start=Clock::now();
   constexpr int Batch=3072;
   unsigned workers=std::clamp(std::thread::hardware_concurrency(),1u,9u);
@@ -17,27 +18,49 @@ double rasterFull(const Assets& a,const std::vector<Cluster>& groups,const Lens&
   std::vector<size_t> visited(groups.size()),transformed(groups.size());
   std::atomic<size_t> next{0};
   std::vector<std::thread> threads;
-  for(unsigned k=0;k<workers;k++)threads.emplace_back([&]{
+#ifdef AK_COUNTERS
+  std::vector<RasterCounters> stats(workers);
+#endif
+  for(unsigned k=0;k<workers;k++)threads.emplace_back([&,k]{
     size_t i;
     while((i=next.fetch_add(1))<groups.size()){
       const auto& g=groups[i];if(!inside(lens,g))continue;
       visited[i]=g.count;
       auto& group=projected[i];auto& out=group.tris;out.reserve(g.count);
+      projection::ClipBlock clip;
+      bool packed=false;
       for(uint32_t j=g.start;j<g.start+g.count;j++){
+        const unsigned lane=(j-g.start)%16;
+        if(lane==0){
+          packed=projectKernel && g.start+g.count-j>=16;
+          if(packed && reflectionPass){
+            for(unsigned b=0;b<16;++b){
+              const auto& t=a.tris[j+b];
+              if((a.mats[t.m].flags&1u)||(t.v[0].p.z<-.35f&&t.v[1].p.z<-.35f&&t.v[2].p.z<-.35f))
+              {packed=false;break;}
+            }
+          }
+          if(packed)projectKernel(&a.tris[j],lens,clip);
+        }
         const auto& tri=a.tris[j];
         if(reflectionPass&&((a.mats[tri.m].flags&1u)||
           (tri.v[0].p.z<-.35f&&tri.v[1].p.z<-.35f&&tri.v[2].p.z<-.35f)))continue;
         transformed[i]++;
         CutVert ring[2][12];unsigned andCode=63,orCode=0;
         for(int k=0;k<3;k++){
-          auto cp=lens.project(tri.v[k].p);
+          auto cp=packed ? u::Vec4{clip.c[k][0][lane],clip.c[k][1][lane],clip.c[k][2][lane],clip.c[k][3][lane]}
+                         : lens.project(tri.v[k].p);
           ring[0][k]={cp,{float(k==1),float(k==2)}};
           auto mask=code(cp); andCode&=mask;orCode|=mask;
         }
         if(andCode)continue;
         int nn=3,side=0;
         for(int pk=0;pk<6&&nn>=3;pk++)if(orCode&(1u<<pk)){
-          nn=clipEdge(ring[side],nn,ring[1-side],pk);side=1-side;
+          nn=clipEdge(ring[side],nn,ring[1-side],pk
+#ifdef AK_COUNTERS
+            ,&stats[k]
+#endif
+          );side=1-side;
         }
         for(int k=1;k+1<nn;k++){
           ProjectedTri p{{ring[side][0],ring[side][k],ring[side][k+1]},j};
@@ -74,6 +97,9 @@ double rasterFull(const Assets& a,const std::vector<Cluster>& groups,const Lens&
     int y0=int(size_t(h)*k/workers),y1=int(size_t(h)*(k+1)/workers);
     std::vector<Pending> pending(Batch);
     DrawParams un{pending.data(),depth.data(),y0,y1,true};
+#ifdef AK_COUNTERS
+    un.stats=&stats[k];
+#endif
     u::RenderStorage<16384,64> st;auto ctx=st.Context();
     auto vs=u::MakeVertexShader<vertex>()(un);
     auto ps=u::MakeTriangleRasterizer<FragmentRaster>()(un);
@@ -86,6 +112,9 @@ double rasterFull(const Assets& a,const std::vector<Cluster>& groups,const Lens&
     int used=0;
     auto flush=[&]{
       if(!used)return;
+#ifdef AK_COUNTERS
+      ++stats[k].draw;
+#endif
       u::Mesh m{attr,std::span(indices,used),size_t(used)};
       u::MeshBinding binding;
       require(u::BindMesh(binding,pipeline,m)==u::DrawResult::Success,"full bind failed");
@@ -107,11 +136,15 @@ double rasterFull(const Assets& a,const std::vector<Cluster>& groups,const Lens&
     <<" clipped="<<emitted<<" submitted="<<submitted
     <<" projectMs="<<1000*projectSec<<" binMs="<<1000*binSec<<" drawMs="<<1000*sec(drawStart)
     <<" totalMs="<<elapsed*1000<<"; ";
+  #ifdef AK_COUNTERS
+  auto sum=[&](size_t RasterCounters::*m){size_t n=0;for(auto& st:stats)n+=st.*m;return n;};
+  std::cerr<<"COUNTERS pass="<<(reflectionPass?"reflection":"main")<<" worldVertex="<<3*std::accumulate(transformed.begin(),transformed.end(),size_t(0))<<" clipPlanes="<<sum(&RasterCounters::clipCalls)<<" clipNewVertices="<<sum(&RasterCounters::clipIntersections)<<" passThroughVS="<<sum(&RasterCounters::vs)<<" drawCalls="<<sum(&RasterCounters::draw)<<" rasterCalls="<<sum(&RasterCounters::raster)<<" rasterValid="<<sum(&RasterCounters::valid)<<" spans="<<sum(&RasterCounters::spans)<<" depthTests="<<sum(&RasterCounters::depthTests)<<" depthPass="<<sum(&RasterCounters::depthPass)<<"; ";
+  #endif
   return elapsed;
 }
 double rasterMode(const Assets& a,const std::vector<Cluster>& groups,const Lens& lens,
-                  int w,int h,std::vector<VisPixel>& vis,bool reflectionPass=false){
+                  int w,int h,std::vector<VisPixel>& vis,bool reflectionPass=false,projection::Kernel projectKernel=nullptr){
   if(const char* e=std::getenv("AK_FULL_BUFFER");e&&std::string_view(e)!="0")
-    return rasterFull(a,groups,lens,w,h,vis,reflectionPass);
+    return rasterFull(a,groups,lens,w,h,vis,reflectionPass,projectKernel);
   return raster(a,groups,lens,w,h,vis,reflectionPass);
 }

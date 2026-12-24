@@ -231,6 +231,7 @@ bool inside(const Lens& l, const Cluster& c)
          maxDot(sub3(l.f, mul3(l.up, l.sy))) >= 0;
 }
 #include "water_lod.hpp"
+#include "opaque_lod.hpp"
 struct In
 {
   uint32_t corner;
@@ -261,15 +262,22 @@ struct Pending
   CutVert v;
   uint32_t id;
 };
+struct alignas(64) RasterCounters {size_t vs=0,raster=0,valid=0,spans=0,depthTests=0,depthPass=0,draw=0,clipCalls=0,clipIntersections=0;};
 struct DrawParams
 {
   const Pending* data;
   float* depth = nullptr;
   int minRow=0,maxRow=std::numeric_limits<int>::max();
   bool fullCoverage=false;
+#ifdef AK_COUNTERS
+  RasterCounters* stats=nullptr;
+#endif
 };
 Out vertex(const In& in, const DrawParams& un)
 {
+  #ifdef AK_COUNTERS
+  if(un.stats)++un.stats->vs;
+  #endif
   auto& c = un.data[in.corner];
   return {c.v.p, c.v.bary, c.id};
 }
@@ -291,8 +299,11 @@ unsigned code(u::Vec4 p)
   return (p.x < -p.w) | ((p.x > p.w) << 1) | ((p.y < -p.w) << 2) |
          ((p.y > p.w) << 3) | ((p.z < -p.w) << 4) | ((p.z > p.w) << 5);
 }
-int clipEdge(const CutVert* in, int n, CutVert* out, int plane)
+int clipEdge(const CutVert* in, int n, CutVert* out, int plane, RasterCounters* stats=nullptr)
 {
+  #ifdef AK_COUNTERS
+  if(stats)++stats->clipCalls;
+  #endif
   int used = 0;
   auto prev = in[n - 1];
   float f0 = distancePlane(prev.p, plane);
@@ -302,6 +313,9 @@ int clipEdge(const CutVert* in, int n, CutVert* out, int plane)
     float f1 = distancePlane(cur.p, plane);
     if ((f0 < 0) != (f1 < 0))
     {
+      #ifdef AK_COUNTERS
+      if(stats)++stats->clipIntersections;
+      #endif
       float t = f0 / (f0 - f1);
       out[used++] = {prev.p + (cur.p - prev.p) * t,
                      prev.bary + (cur.bary - prev.bary) * t};
@@ -491,6 +505,7 @@ Color rgb8(V rgb)
   };
   return {c(rgb.x), c(rgb.y), c(rgb.z)};
 }
+#include "ToneSimd.hpp"
 void writeppm(const fs::path& out, const std::vector<Color>& image, int w,
               int h)
 {
@@ -647,6 +662,11 @@ int main(int argc, char** argv)
       try { lod=std::make_unique<WaterLod>(a); }
       catch(const std::exception& e){ std::cerr<<"LOD_FALLBACK "<<e.what()<<"\n"; }
     }
+    std::unique_ptr<OpaqueLod> opaqueLod;
+    if(const char* e=std::getenv("AK_OPAQUE_LOD");e&&lod){
+      try{opaqueLod=std::make_unique<OpaqueLod>(a,*lod,e);}
+      catch(const std::exception& ex){std::cerr<<"OPAQUE_FALLBACK "<<ex.what()<<"\n";}
+    }
     std::vector<Color> img(size_t(w) * h);
     if (stream)
     {
@@ -655,12 +675,21 @@ int main(int argc, char** argv)
     for (int frame = 0; stream || frame < frames; frame++)
     {
       auto cur = *cam;
+      std::string toneMode = std::getenv("AK_TONE") ? std::getenv("AK_TONE") : "scalar";
       if (stream)
       {
         std::string line;
         if (!std::getline(std::cin, line) || line == "quit")
         {
           break;
+        }
+        if(line.starts_with("policy ")&&opaqueLod){
+          std::istringstream opt(line.substr(7));float target,err;int sphere;
+          if(opt>>target>>err>>sphere && target>=0 && target<=10000 && err>=0 && err<=10){
+            opaqueLod->enabled=target>0;opaqueLod->pixelsPerTriangle=std::max(1.f,target);opaqueLod->errorPx=err;opaqueLod->sphere=sphere!=0;
+            std::cout<<"POLICY OK"<<std::endl;continue;
+          }
+          std::cout<<"ERROR invalid policy"<<std::endl;continue;
         }
         std::istringstream in(line);
         std::string tag;
@@ -675,15 +704,26 @@ int main(int argc, char** argv)
           std::cout << "ERROR invalid pose" << std::endl;
           continue;
         }
+        // 既存の pose 書式の末尾に任意の方式を指定できる。
+        std::string overrideMode;
+        if (in >> overrideMode) toneMode = overrideMode;
       }
+      auto projectMode = std::getenv("AK_PROJECT") ? std::string(std::getenv("AK_PROJECT")) : toneMode;
+      auto projectKernel = projection::Select(projectMode);
+      auto toneKernel = tone::Select(toneMode);
+      const char* capture = std::getenv("AK_CAPTURE_HDR");
+      std::vector<V> hdrCapture(capture ? size_t(w)*h : 0);
       auto ft = Clock::now();
       Lens lens(cur, w, h);
       // One coverage and depth sample per pixel.
       std::vector<VisPixel> g(size_t(w)*h);
       std::vector<Cluster> chosen;
       if(lod)chosen=lod->choose(lens,w,h);
+      if(opaqueLod&&opaqueLod->enabled){auto replacement=opaqueLod->choose(lens,w,h,false);
+        replacement.insert(replacement.end(),chosen.begin()+lod->opaqueGroups.size(),chosen.end());
+        chosen=std::move(replacement);}
       const auto& frameGroups=lod?chosen:groups;
-      auto rast = rasterMode(a, frameGroups, lens, w, h, g);
+      auto rast = rasterMode(a, frameGroups, lens, w, h, g, false, projectKernel);
       auto t0 = Clock::now();
       size_t covered = 0;
       auto shadeSample = [&](const Surface& sf, V eye,ak::WaterCache* wc=nullptr)
@@ -708,11 +748,14 @@ int main(int argc, char** argv)
       Lens mirrored(mc, mw, mh);
       std::vector<ReflectPixel> mirror;
       double reflectTime = 0;
+      std::vector<size_t> reflectionShade(mh);
       if (wet * 23 > g.size() / 50)
       {
         auto rt = Clock::now();
         std::vector<VisPixel> mg(size_t(mw) * mh);
-        rasterMode(a, lod?lod->opaqueGroups:groups, mirrored, mw, mh, mg, true);
+        std::vector<Cluster> reflected;
+        if(opaqueLod&&opaqueLod->enabled)reflected=opaqueLod->choose(mirrored,mw,mh,true);
+        rasterMode(a, (opaqueLod&&opaqueLod->enabled)?reflected:(lod?lod->opaqueGroups:groups), mirrored, mw, mh, mg, true, projectKernel);
         mirror.resize(mg.size());
         rows(mh,
              [&](int y)
@@ -730,7 +773,7 @@ int main(int argc, char** argv)
                  {
                    continue;
                  }
-                 mirror[i] = {shadeSample(sf, mirrored.eye), 1.f};
+                 mirror[i] = {shadeSample(sf, mirrored.eye), 1.f};reflectionShade[y]++;
                }
              });
         reflectTime = sec(rt);
@@ -755,6 +798,7 @@ int main(int argc, char** argv)
            {
              TangentCache tc{};
              size_t shaded=0,waterShaded=0,skyShaded=0;
+             tone::ToneBlock block;
              for (int x = 0; x < w; x++)
              {
                auto pi = size_t(y) * w + x;
@@ -808,10 +852,29 @@ int main(int argc, char** argv)
                    z.n = sp.n.z;
                  }
                }
-               img[pi] = rgb8(ak::tonemap(col, .732f));
+               if (capture) hdrCapture[pi] = col;
+               if (toneKernel == tone::Scalar)
+               {
+                 img[pi] = rgb8(ak::tonemap(col, .732f));
+               }
+               else
+               {
+                 int lane = x % 32;
+                 block.rgb[0][lane]=col.x; block.rgb[1][lane]=col.y; block.rgb[2][lane]=col.z;
+                 if (lane == 31) toneKernel(block, img.data()+pi-31);
+                 else if (x == w-1)
+                   for (int k=0;k<=lane;++k) img[pi-lane+k]=tone::ToneOne(block,k);
+               }
              }
              shadeCalls[y]=shaded;waterCalls[y]=waterShaded;skyCalls[y]=skyShaded;
            });
+      if (capture)
+      {
+        static_assert(sizeof(V)==12);
+        std::ofstream file(capture, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(hdrCapture.data()), hdrCapture.size()*sizeof(V));
+        require(bool(file), "HDR capture failed");
+      }
       if (debugOut)
       {
         std::ofstream diag(debugOut, std::ios::binary);
@@ -826,12 +889,13 @@ int main(int argc, char** argv)
         covered += v.id != UINT32_MAX;
       }
       std::cerr << "camera=" << cam->name << " frame=" << frame << " " << w
-                << "x" << h << " msaa=1"
+                << "x" << h << " msaa=1 tone=" << toneMode << " project=" << projectMode
                 << " ras=" << rast << "s lighting=" << lightTime
                 << "s total=" << sec(ft) << "s covered=" << covered
                 << " shade=" << std::accumulate(shadeCalls.begin(),shadeCalls.end(),size_t(0))
                 << " water=" << std::accumulate(waterCalls.begin(),waterCalls.end(),size_t(0))
-                << " sky=" << std::accumulate(skyCalls.begin(),skyCalls.end(),size_t(0)) << "\n";
+                << " sky=" << std::accumulate(skyCalls.begin(),skyCalls.end(),size_t(0))
+                << " reflectionShade="<<std::accumulate(reflectionShade.begin(),reflectionShade.end(),size_t(0)) << "\n";
       if (stream)
       {
         double elapsed = sec(ft);

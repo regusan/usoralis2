@@ -21,19 +21,29 @@ class Visibility
   using V3 = ak::Vec3;
   static constexpr size_t BatchSize = 60000;  // uint16_t index buffer
  public:
-  struct Empty
+  struct Empty {};
+  struct ShadowUniform
   {
+#ifdef AK_COUNTERS
+    size_t* vs=nullptr;size_t* ps=nullptr;
+#endif
   };
   struct ClipVertex
   {
     usoralis::Vec4 clipPosition;
   };
-  static ClipVertex Pass(const ClipVertex& in, const Empty&)
+  static ClipVertex Pass(const ClipVertex& in, const ShadowUniform& un)
   {
+    #ifdef AK_COUNTERS
+    if(un.vs)++*un.vs;
+    #endif
     return in;
   }
-  static uint8_t DepthOnly(const Empty&, const Empty&)
+  static uint8_t DepthOnly(const Empty&, const ShadowUniform& un)
   {
+    #ifdef AK_COUNTERS
+    if(un.ps)++*un.ps;
+    #endif
     return 0;
   }
 
@@ -135,7 +145,11 @@ class Visibility
     {
       indices[i] = uint16_t(i);
     }
-    const Empty uniform{};
+    ShadowUniform uniform{};
+#ifdef AK_COUNTERS
+    size_t worldVertex=0,vsCount=0,psCount=0,drawCalls=0,clipPlanes=0,clipNew=0;
+    uniform.vs=&vsCount;uniform.ps=&psCount;
+#endif
     auto vs = MakeVertexShader<Pass>()(uniform);
     auto ps = MakePixelShader<DepthOnly>()(uniform);
     Pipeline pipeline;
@@ -164,6 +178,9 @@ class Visibility
       {
         throw std::runtime_error("Shadow mesh draw failed");
       }
+      #ifdef AK_COUNTERS
+      ++drawCalls;
+      #endif
       drawn += count / 3;
       count = 0;
     };
@@ -174,6 +191,9 @@ class Visibility
       {
         continue;
       }
+      #ifdef AK_COUNTERS
+      worldVertex+=3;
+      #endif
       Vec4 p[3] = {Project(c, t.v[0].p), Project(c, t.v[1].p),
                    Project(c, t.v[2].p)};
       bool invalid = false;
@@ -212,6 +232,9 @@ class Visibility
           {
             continue;
           }
+          #ifdef AK_COUNTERS
+          ++clipPlanes;
+          #endif
           size_t m = 0;
           for (size_t i = 0; i < n; i++)
           {
@@ -224,6 +247,9 @@ class Visibility
             }
             if (insideA != insideB)
             {
+              #ifdef AK_COUNTERS
+              ++clipNew;
+              #endif
               Vec4 v = a + (b - a) * (da / (da - db));
               v[axis] = sign;  // 境界上の丸め誤差を防ぐ
               second[m++] = v;
@@ -255,6 +281,9 @@ class Visibility
       }
     }
     flush();
+#ifdef AK_COUNTERS
+    std::fprintf(stderr,"SHADOW_COUNTERS extent=%.1f worldVertex=%zu clipPlanes=%zu clipNewVertices=%zu passThroughVS=%zu drawCalls=%zu submitted=%zu depthOnlyPS=%zu\n",c.extent,worldVertex,clipPlanes,clipNew,vsCount,drawCalls,drawn,psCount);
+#endif
     std::fprintf(
         stderr, "raster shadow: %dx%d %.1fm, %zu triangles, %zu depth pixels\n",
         c.side, c.side, c.extent, drawn,
