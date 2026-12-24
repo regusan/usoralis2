@@ -263,7 +263,7 @@ struct Pending
   uint32_t id;
 };
 inline bool gEarlyPixelBoxCull=false;
-struct alignas(64) RasterCounters {size_t vs=0,raster=0,valid=0,spans=0,depthTests=0,depthPass=0,draw=0,clipCalls=0,clipIntersections=0,boxRejected=0,stripeRejected=0;};
+struct alignas(64) RasterCounters {size_t vs=0,raster=0,valid=0,spans=0,depthTests=0,depthPass=0,draw=0,clipCalls=0,clipIntersections=0,boxRejected=0,stripeRejected=0,simdBlocks=0,simdLanes=0,simdPass=0,simdSpans=0;};
 struct DrawParams
 {
   const Pending* data;
@@ -669,6 +669,8 @@ int main(int argc, char** argv)
       catch(const std::exception& ex){std::cerr<<"OPAQUE_FALLBACK "<<ex.what()<<"\n";}
     }
     if(const char* c=std::getenv("AK_EMPTY_PIXEL_CULL"))gEarlyPixelBoxCull=std::atoi(c)!=0;
+    int visMinimum=std::getenv("AK_VIS_MIN_SPAN")?std::atoi(std::getenv("AK_VIS_MIN_SPAN")):8;
+    vis_simd::Select(std::getenv("AK_VIS")?std::getenv("AK_VIS"):"scalar",visMinimum);
     std::vector<Color> img(size_t(w) * h);
     if (stream)
     {
@@ -685,6 +687,7 @@ int main(int argc, char** argv)
         {
           break;
         }
+        if(line.starts_with("vis ")){std::istringstream args(line.substr(4));std::string m;int minimum=8;if(args>>m){args>>minimum;vis_simd::Select(m,minimum);std::cout<<"VIS OK"<<std::endl;continue;}}
         if(line=="cull 0"||line=="cull 1"){gEarlyPixelBoxCull=line.back()=='1';std::cout<<"CULL OK"<<std::endl;continue;}
         if(line.starts_with("policy ")&&opaqueLod){
           std::istringstream opt(line.substr(7));float target,err;int sphere;
@@ -893,7 +896,7 @@ int main(int argc, char** argv)
       }
       std::cerr << "camera=" << cam->name << " frame=" << frame << " " << w
                 << "x" << h << " msaa=1 tone=" << toneMode << " project=" << projectMode
-                << " ras=" << rast << "s lighting=" << lightTime
+                << " vis="<<vis_simd::mode<<" visMin="<<vis_simd::minSpan<<" ras=" << rast << "s lighting=" << lightTime
                 << "s total=" << sec(ft) << "s covered=" << covered
                 << " shade=" << std::accumulate(shadeCalls.begin(),shadeCalls.end(),size_t(0))
                 << " water=" << std::accumulate(waterCalls.begin(),waterCalls.end(),size_t(0))

@@ -166,8 +166,13 @@ double rasterFull(const Assets& a,const std::vector<Cluster>& groups,const Lens&
     <<" totalMs="<<elapsed*1000<<"; ";
   #ifdef AK_COUNTERS
   auto sum=[&](size_t RasterCounters::*m){size_t n=0;for(auto& st:stats)n+=st.*m;return n;};
-  std::cerr<<"COUNTERS pass="<<(reflectionPass?"reflection":"main")<<" worldVertex="<<3*std::accumulate(transformed.begin(),transformed.end(),size_t(0))<<" clipPlanes="<<sum(&RasterCounters::clipCalls)<<" clipNewVertices="<<sum(&RasterCounters::clipIntersections)<<" passThroughVS="<<sum(&RasterCounters::vs)<<" drawCalls="<<sum(&RasterCounters::draw)<<" rasterCalls="<<sum(&RasterCounters::raster)<<" rasterValid="<<sum(&RasterCounters::valid)<<" spans="<<sum(&RasterCounters::spans)<<" depthTests="<<sum(&RasterCounters::depthTests)<<" depthPass="<<sum(&RasterCounters::depthPass)<<" boxRejected="<<sum(&RasterCounters::boxRejected)<<" stripeRejected="<<sum(&RasterCounters::stripeRejected)<<"; ";
+  std::cerr<<"COUNTERS pass="<<(reflectionPass?"reflection":"main")<<" worldVertex="<<3*std::accumulate(transformed.begin(),transformed.end(),size_t(0))<<" clipPlanes="<<sum(&RasterCounters::clipCalls)<<" clipNewVertices="<<sum(&RasterCounters::clipIntersections)<<" passThroughVS="<<sum(&RasterCounters::vs)<<" drawCalls="<<sum(&RasterCounters::draw)<<" rasterCalls="<<sum(&RasterCounters::raster)<<" rasterValid="<<sum(&RasterCounters::valid)<<" spans="<<sum(&RasterCounters::spans)<<" depthTests="<<sum(&RasterCounters::depthTests)<<" depthPass="<<sum(&RasterCounters::depthPass)<<" boxRejected="<<sum(&RasterCounters::boxRejected)<<" stripeRejected="<<sum(&RasterCounters::stripeRejected)<<" simdBlocks="<<sum(&RasterCounters::simdBlocks)<<" simdLanes="<<sum(&RasterCounters::simdLanes)<<" simdPass="<<sum(&RasterCounters::simdPass)<<" simdSpans="<<sum(&RasterCounters::simdSpans)<<"; ";
   #endif
+  if(const char* capture=std::getenv("AK_CAPTURE_VIS")){
+    std::string stem=std::string(capture)+(reflectionPass?".reflection":".main");
+    std::ofstream f(stem+".vis",std::ios::binary);f.write(reinterpret_cast<const char*>(vis.data()),vis.size()*sizeof(VisPixel));require(bool(f),"visibility capture failed");
+    std::ofstream d(stem+".depth",std::ios::binary);d.write(reinterpret_cast<const char*>(depth.data()),depth.size()*sizeof(float));require(bool(d),"depth capture failed");
+  }
   return elapsed;
 }
 double rasterMode(const Assets& a,const std::vector<Cluster>& groups,const Lens& lens,

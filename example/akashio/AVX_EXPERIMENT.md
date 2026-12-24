@@ -107,3 +107,70 @@ FP16トーンにzmmのvmulph/vaddph/vdivphを逆アセンブルで確認した�
 972,700/121,290、深度判定数4,174,181/363,336、深度通過数2,078,234/59,461
 はすべて一致した。360万三角形×ストライプケースのテストも通過。
 これはラスタ呼び出しの削減であって、同じ割合のフレーム時間短縮を意味しない。
+
+## Visibility buffer: pixel-parallel span experiment
+
+`AK_VIS=scalar|avx2|avx512` independently selects visibility-raster span processing
+(default `scalar`); `AK_VIS_MIN_SPAN=8` sets the minimum remaining span length
+(1–8 or 1–16 per ISA). Geometry projection, LOD and early pixel-center AABB
+culling are unchanged. Coverage is the existing exact fixed-point scanline
+walker; it already returns covered intervals rather than testing all pixels
+in a bounding rectangle. The SIMD kernels process *pixels inside that span*:
+
+- Preserve the sequential FP64 reciprocal-depth addition and FP32 conversion
+  exactly; reordering this recurrence could change depth ties.
+- SIMD comparison against contiguous FP32 depth and masked depth write.
+- Vectorized FP32 inverse-perspective denominator and two barycentric
+  attribute planes, with exactly the same operation order as MakeInterpolator.
+- AVX512 masked scatter of b, c and primitive ID into the existing
+  12B/pixel AoS row-major VisPixel array. AVX2 has no scatter; it writes
+  accepted AoS records individually after vector interpolation.
+- Short spans and short tails use original scalar path. Partial vector
+  loads/stores are masked and never touch the next row.
+
+Actual compiled AVX512 kernel contains vcmpgt_oqps (zmm + k mask),
+masked vdivps, masked vmovups, vscatterdps twice, and vpscatterdd;
+AVX2 contains vmaskmovps, vmovmskps and vdivps ymm. The depth recurrence
+still contains scalar vaddsd and vcvtsd2ss; this is deliberate, not a claim
+of packed FP64 depth-plane evaluation. No PBR shading changes.
+
+Run the standalone test with the same C++26 reflection compiler and GLM
+as the demo:
+```sh
+g++-16 -std=c++26 -freflection -O3 -ffp-contract=off \
+  -I../../include -I/path/to/glm VisibilitySpanTest.cpp -o vis-span-test
+./vis-span-test
+```
+40,000 randomized spans passed bit-for-bit on AVX2 and AVX512, including
+strict depth ties, NaNs, short masked tails and untouched pixels outside
+the span.
+
+Raw render verification (compile demo with -DAK_COUNTERS, set
+AK_CAPTURE_VIS=/tmp/viscapture to dump main and reflected raw visibility and
+depth buffers; captures are excluded from timing). Set AK_FULL_BUFFER=1,
+AK_EMPTY_PIXEL_CULL=1, AK_LOD=1, AK_LOD_ERROR=.8, AK_LOD_NORMAL=.12,
+AK_OPAQUE_LOD to matching generated file, AK_OPAQUE_TARGET=1000,
+AK_OPAQUE_ERROR=.8, AK_OPAQUE_SPHERE=1; projection AVX512 and tone FP16
+common to all policies. Stream `vis <mode> <minimum>` changes only
+visibility span kernel for the next pose. Benchmark:
+```sh
+python benchmark_vis.py captured /path/to/assets /path/to/opaque_lod.bin ./akashio-counted
+python benchmark_vis.py timing /path/to/assets /path/to/opaque_lod.bin ./akashio
+```
+
+All 15 actual frame cases (scalar, AVX2 minimum 8, AVX512 minimum 8/16/1;
+240×240 CAM01, 1200×769 CAM01 and CAM10) matched the scalar policy exactly
+in all 5 SHA256 comparisons (output PPM, main VisPixel/depth, reflected
+VisPixel/depth). All coverage spans, depth tests/passes, final shade counts
+were unchanged. Main-pass SIMD depth sample counts:
+
+| Camera | Total tests | AVX2 min8 | AVX512 min8 | AVX512 min16 | AVX512 min1 |
+|---|---:|---:|---:|---:|---:|
+| 240×240 overview | 187582 | 45520 | 51555 | 27024 | 187582 |
+| 1200×769 overview | 4174181 | 2208192 | 2401540 | 1601552 | 4174181 |
+| 1200×769 waterline | 7538751 | 5214688 | 5542481 | 4313792 | 7538751 |
+
+For AVX512 minimum 8 the average useful lanes per 16-lane block are
+12.89, 13.65, 14.50 respectively. Minimum 1 uses vector instructions on
+every depth sample but the 240px view averages only 2.01 active lanes,
+and 1200px overview 3.91. The counts describe vector coverage, not speedup.

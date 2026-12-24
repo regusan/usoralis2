@@ -1,5 +1,6 @@
 #pragma once
 #include "coverage64.hpp"
+#include "VisibilitySimd.hpp"
 // us2の標準カバレッジ走査(ForEachSpan)と補間を利用。
 // 利用側のFP32逆深度を使用し、遠景でも近接する表面を分離する。
 inline void FragmentRaster(const u::ScreenTriangle<PixIn>& tri,
@@ -24,6 +25,7 @@ inline void FragmentRaster(const u::ScreenTriangle<PixIn>& tri,
                dv = double(tri.invW[2]) - d0;
   const double dx = (du * vy - dv * uy) / det, dy = (ux * dv - vx * du) / det;
   const auto sample = tri.MakeInterpolator();
+  vis_simd::Plane simdPlane{};bool planeReady=false;
   auto drawSpan = [&](int y, int left, int right)
       {
         #ifdef AK_COUNTERS
@@ -34,7 +36,16 @@ inline void FragmentRaster(const u::ScreenTriangle<PixIn>& tri,
         auto* z = ctx.uniform.depth + size_t(y) * ctx.target.stride + left;
         auto* dst =
             ctx.target.pixels.data() + size_t(y) * ctx.target.stride + left;
-        for (int x = left; x < right; x++, q += dx, ++z, ++dst)
+        int scalarStart=left;
+        if(vis_simd::current && right-left>=vis_simd::minSpan){
+          if(!planeReady){simdPlane=vis_simd::Prepare(tri);planeReady=true;}
+          auto r=vis_simd::current(simdPlane,left,y,right-left,vis_simd::minSpan,q,dx,z,dst);
+          scalarStart+=r.consumed;z+=r.consumed;dst+=r.consumed;
+#ifdef AK_COUNTERS
+          if(stats){stats->depthPass+=r.passed;stats->simdBlocks+=r.blocks;stats->simdLanes+=r.consumed;stats->simdPass+=r.passed;stats->simdSpans++;}
+#endif
+        }
+        for (int x = scalarStart; x < right; x++, q += dx, ++z, ++dst)
         {
           const float newZ = float(q);
           if (newZ > *z && std::isfinite(newZ))
